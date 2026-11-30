@@ -203,6 +203,15 @@ input[type=checkbox] { width: 1.0625rem; height: 1.0625rem; accent-color: var(--
 .canvas-node svg { color: var(--subtle); flex: 0 0 1.5rem; }.canvas-node strong,.canvas-node small { display: block; }.canvas-node strong { font-size: 0.75rem; font-weight: 550; }.canvas-node small { font-size: 0.625rem; margin-top: 0.375rem; color: var(--subtle); text-transform: capitalize; }
 .canvas-state-dot { width: 0.3125rem; height: 0.3125rem; flex: 0 0 0.3125rem; border-radius: 50%; background: var(--subtle); margin-left: auto; }
 .is-current .canvas-node { border-color: var(--blue); box-shadow: 0 0 1.5rem #78a3ff0c; }.is-current svg,.is-current .canvas-stage-number { color: var(--blue); }.is-current .canvas-state-dot { background: var(--blue); box-shadow: 0 0 0.5rem var(--blue); }.is-complete svg { color: var(--green); }.is-complete .canvas-state-dot { background: var(--green); }
+@media screen {
+  :root:not([data-theme="dark"]) .process-canvas { background-color: #e3e8ee; }
+  :root:not([data-theme="dark"]) .canvas-node { background: #fff; border-color: #9baec4; box-shadow: 0 2px 5px #18273d0a; }
+  :root:not([data-theme="dark"]) .is-complete .canvas-node { border-color: #729e8d; }
+  :root:not([data-theme="dark"]) .is-current .canvas-node { background: #183b65; border-color: #183b65; color: #fff; box-shadow: 0 3px 8px #183b6526; }
+  :root:not([data-theme="dark"]) .is-current .canvas-node small { color: #e0ebf8; }
+  :root:not([data-theme="dark"]) .is-current .canvas-node svg { color: #c4ddff; }
+  :root:not([data-theme="dark"]) .is-current .canvas-state-dot { background: #fff; box-shadow: none; }
+}
 .canvas-caption { color: var(--muted); font: 0.6875rem Consolas,monospace; text-align: center; letter-spacing: .5px; }.canvas-pulse { display: inline-block; width: 0.25rem; height: 0.25rem; background: var(--blue); border-radius: 50%; margin: 0 0.5rem 2px 0; }
 /* Login mirrors the reference's full-height editorial / workspace split. */
 .login-page { display: grid; grid-template-columns: 1fr 1fr; min-height: 100vh; }
