@@ -1,11 +1,25 @@
+import { useLayoutEffect, useRef, useState } from 'react'
 import ClosedTruck from './ClosedTruck'
-import { CheckIcon, useMotionProgress } from './Motion'
+import { CheckIcon, useMotion, useMotionProgress } from './Motion'
+import { scrollToSection } from './scrollToSection'
 
 export type TransactionReceipt = { id: string; type: string; details: Record<string, string>; balances: { lp_number: string; quantity: string; unit: string; location: string; status: string }[] }
 
 export default function TransactionMotion({ receipt }: { receipt: TransactionReceipt }) {
   const moving = ['LP_MOVE', 'MLP_MOVE'].includes(receipt.type)
-  const progress = useMotionProgress(receipt.id, moving ? 3200 : 1000)
+  const visualization = useRef<HTMLDivElement>(null)
+  const [readyId, setReadyId] = useState('')
+  const { enabled } = useMotion()
+  useLayoutEffect(() => {
+    if (!visualization.current) return
+    const controller = new AbortController()
+    const target = visualization.current.closest<HTMLElement>('.transaction-result') || visualization.current
+    void scrollToSection(target, enabled, controller.signal).then(() => {
+      if (!controller.signal.aborted) setReadyId(receipt.id)
+    })
+    return () => controller.abort()
+  }, [receipt.id, enabled])
+  const progress = useMotionProgress(receipt.id, moving ? 3200 : 1000, readyId === receipt.id)
   const split = receipt.type === 'LP_SPLIT'
   const grouping = receipt.type === 'MLP_PACK'
   const unpack = receipt.type === 'MLP_UNPACK'
@@ -14,7 +28,7 @@ export default function TransactionMotion({ receipt }: { receipt: TransactionRec
   const format = (value: string) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 })
   const sourceLabel = moving ? receipt.details.source : source?.lp_number || receipt.details.source
   const destinationLabel = moving ? receipt.details.destination_location : unpack ? 'Unpacked inventory' : receipt.details.destination
-  return <div className="transaction-motion" aria-label="Recorded transaction visualization">
+  return <div ref={visualization} className="transaction-motion" aria-label="Recorded transaction visualization">
     <div className="motion-receipt-label"><CheckIcon /><span>Transaction recorded{progress < 1 ? ' · replaying transfer' : ' · complete'}</span></div>
     <div className="transaction-motion-grid">
       <div className="motion-stock"><strong>{sourceLabel}</strong><small>{source ? `${format(source.quantity)} ${source.unit}${split || receipt.type === 'LP_MERGE' ? ' remaining' : ' · balance unchanged'}` : `${receipt.balances.length} LPs · one group`}</small></div>

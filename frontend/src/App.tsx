@@ -40,6 +40,16 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [profileOpen, setProfileOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      const saved = localStorage.getItem('steritrack-sidebar-collapsed')
+      if (saved !== null) return saved === 'true'
+    } catch { /* The layout works without storage. */ }
+    return window.matchMedia('(max-width: 1050px)').matches
+  })
+  useEffect(() => {
+    try { localStorage.setItem('steritrack-sidebar-collapsed', String(sidebarCollapsed)) } catch { /* Storage is optional. */ }
+  }, [sidebarCollapsed])
   const [signingOut, setSigningOut] = useState(false)
   const [workspace, setWorkspace] = useState<Workspace>('loads')
   const [visited, setVisited] = useState(() => new Set<Workspace>(['loads']))
@@ -139,17 +149,20 @@ function App() {
   if (!user) return <><LoginScreen onSignIn={signIn} busy={busy} error={error} /><ThemeToggle /></>
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       <a className="skip-link no-print" href="#workspace-content">Skip to workspace content</a>
-      <aside className="sidebar">
+      <aside className="sidebar" aria-label="Workspace sidebar">
+        <button className="sidebar-toggle no-print" onClick={() => setSidebarCollapsed((current) => !current)} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} aria-controls="workspace-navigation">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" />{sidebarCollapsed ? <path d="m13 9 3 3-3 3" /> : <path d="m16 9-3 3 3 3" />}</svg>
+        </button>
         <div className="brand-lockup"><BrandMark /><div><strong>SteriTrack</strong><small>MANUFACTURING INTELLIGENCE</small></div></div>
         <div className="side-label">WORKSPACE</div>
-        <nav aria-label="Workspaces">
-        <button className={`nav-item ${workspace === 'loads' ? 'active' : ''}`} aria-current={workspace === 'loads' ? 'page' : undefined} onClick={() => navigate('loads')}><span className="nav-icon" aria-hidden="true">▦</span>Load management</button>
-        <button className={`nav-item ${workspace === 'review' ? 'active' : ''}`} aria-current={workspace === 'review' ? 'page' : undefined} onClick={() => navigate('review')}><span className="nav-icon" aria-hidden="true">◷</span>Batch review</button>
-        <button className={`nav-item ${workspace === 'transactions' ? 'active' : ''}`} aria-current={workspace === 'transactions' ? 'page' : undefined} onClick={() => navigate('transactions')}><span className="nav-icon" aria-hidden="true">⇄</span>Transactions</button>
-        <button className={`nav-item ${workspace === 'inventory' ? 'active' : ''}`} aria-current={workspace === 'inventory' ? 'page' : undefined} onClick={() => navigate('inventory')}><span className="nav-icon" aria-hidden="true">▤</span>Inventory</button>
-        <button className={`nav-item ${workspace === 'admin' ? 'active' : ''}`} aria-current={workspace === 'admin' ? 'page' : undefined} onClick={() => navigate('admin')}><span className="nav-icon" aria-hidden="true">⚙</span>Master Data</button>
+        <nav id="workspace-navigation" aria-label="Workspaces">
+        <button title="Load management" className={`nav-item ${workspace === 'loads' ? 'active' : ''}`} aria-current={workspace === 'loads' ? 'page' : undefined} onClick={() => navigate('loads')}><span className="nav-icon" aria-hidden="true">▦</span>Load management</button>
+        <button title="Batch review" className={`nav-item ${workspace === 'review' ? 'active' : ''}`} aria-current={workspace === 'review' ? 'page' : undefined} onClick={() => navigate('review')}><span className="nav-icon" aria-hidden="true">◷</span>Batch review</button>
+        <button title="Transactions" className={`nav-item ${workspace === 'transactions' ? 'active' : ''}`} aria-current={workspace === 'transactions' ? 'page' : undefined} onClick={() => navigate('transactions')}><span className="nav-icon" aria-hidden="true">⇄</span>Transactions</button>
+        <button title="Inventory" className={`nav-item ${workspace === 'inventory' ? 'active' : ''}`} aria-current={workspace === 'inventory' ? 'page' : undefined} onClick={() => navigate('inventory')}><span className="nav-icon" aria-hidden="true">▤</span>Inventory</button>
+        <button title="Master Data" className={`nav-item ${workspace === 'admin' ? 'active' : ''}`} aria-current={workspace === 'admin' ? 'page' : undefined} onClick={() => navigate('admin')}><span className="nav-icon" aria-hidden="true">⚙</span>Master Data</button>
         </nav>
         <div className="sidebar-bottom">
           <div className="demo-note"><span className="note-dot" />Demo environment<small>Fictional data · not for production use</small></div>
