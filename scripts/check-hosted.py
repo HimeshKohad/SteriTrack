@@ -42,6 +42,10 @@ def main():
     session = next(value.lower() for value in headers.get_all('Set-Cookie') if value.startswith('steritrack_session='))
     assert 'secure' in session and 'httponly' in session and 'samesite=lax' in session
     assert request('/api/auth/me')[0] == 200
+    assert request('/api/admin/mlps')[0] == 200
+    assert request('/api/transactions')[0] == 200
+    assert request('/api/transactions', 'POST', {'operation': 'MOVE_LP', 'source_lp': 'LP-10001',
+                   'destination_location': 'ROOM_3', 'reason': 'View-only permissions check'}, csrf=True)[0] == 403
     status, _, content = request('/api/process-orders?' + urlencode({'q': args.order, 'limit': 25}))
     assert status == 200
     orders = json.loads(content)
@@ -61,6 +65,7 @@ def main():
     print(json.dumps({'status': 'passed', 'order': args.order, 'order_total': orders['total'],
                       'pdf_bytes': len(pdf), 'source_sha256': checksum,
                       'checks': ['health', 'SPA reload', 'API/asset 404', 'secure HttpOnly session',
+                                 'master data read access', 'transaction permissions',
                                  'role enforcement', 'CSRF', 'JSON checksum', 'PDF export', 'logout']}, indent=2))
 
 

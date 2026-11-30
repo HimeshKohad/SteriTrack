@@ -16,7 +16,8 @@ from sqlalchemy.orm import sessionmaker
 from app import seed
 from app.api.admin import StockAdjustment, adjust_stock
 from app.api.orders import start_process_order, move_to_next_location
-from app.models import Base, InventoryTransaction, LicensePlate, Movement, ProcessOrder, User
+from app.api.transactions import TransactionRequest, execute_transaction
+from app.models import Base, InventoryTransaction, LicensePlate, MasterLicensePlate, Movement, ProcessOrder, User
 
 
 @unittest.skipUnless(os.environ.get('STERITRACK_TEST_DATABASE_URL'), 'Set STERITRACK_TEST_DATABASE_URL for isolated PostgreSQL checks')
@@ -91,4 +92,34 @@ class PostgresConcurrencyTests(unittest.TestCase):
         self.race(adjust)
         with self.factory() as db:
             self.assertEqual(db.get(LicensePlate, lp_id).version, version+1)
+            self.assertEqual(db.scalar(select(func.count()).select_from(InventoryTransaction)), 1)
+
+    def test_concurrent_splits_cannot_overdraw_source(self):
+        def split(db, index):
+            return execute_transaction(TransactionRequest(operation='SPLIT_LP', source_lp='LP-10001',
+                new_lp=f'RACE-CHILD-{index}', quantity=Decimal(200), reason='Concurrent split regression'),
+                db, db.get(User, self.operator_id))
+        self.race(split)
+        with self.factory() as db:
+            self.assertEqual(db.scalar(select(func.sum(LicensePlate.quantity))), Decimal(450))
+            self.assertEqual(db.scalar(select(LicensePlate.quantity).where(LicensePlate.lp_number == 'LP-10001')), Decimal(50))
+            self.assertEqual(db.scalar(select(func.count()).select_from(InventoryTransaction)), 1)
+
+    def test_concurrent_merges_cannot_reuse_depleted_source(self):
+        self.race(lambda db, index: execute_transaction(TransactionRequest(operation='MERGE_LP',
+            source_lp='LP-10001', destination='LP-10002', reason='Concurrent merge regression'),
+            db, db.get(User, self.operator_id)))
+        with self.factory() as db:
+            self.assertEqual(db.scalar(select(LicensePlate.quantity).where(LicensePlate.lp_number == 'LP-10002')), Decimal(450))
+            self.assertEqual(db.scalar(select(func.count()).select_from(InventoryTransaction)), 1)
+
+    def test_concurrent_packs_cannot_duplicate_membership(self):
+        with self.factory() as db:
+            db.add(MasterLicensePlate(mlp_number='RACE-MLP', location_code='ROOM_1'))
+            db.commit()
+        self.race(lambda db, index: execute_transaction(TransactionRequest(operation='MERGE_LP',
+            source_lp='LP-10001', destination_type='MLP', destination='RACE-MLP', reason='Concurrent pack regression'),
+            db, db.get(User, self.operator_id)))
+        with self.factory() as db:
+            self.assertEqual(db.scalar(select(func.count()).select_from(LicensePlate).where(LicensePlate.parent_mlp_id.is_not(None))), 1)
             self.assertEqual(db.scalar(select(func.count()).select_from(InventoryTransaction)), 1)

@@ -312,6 +312,8 @@ def start_process_order(
     if not lps or not production_orders:
         raise HTTPException(409, "The process order needs linked LPs and production orders")
     for lp in lps:
+        if lp.parent_mlp_id:
+            raise HTTPException(409, f'{lp.lp_number} belongs to an MLP; unpack it before starting the order')
         material = db.get(Material, lp.material_id)
         batch = db.get(Batch, lp.batch_id)
         location = db.scalar(select(Location).where(Location.code == lp.location_code))

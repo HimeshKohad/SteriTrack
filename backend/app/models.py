@@ -121,6 +121,15 @@ class ProcessOrderProductionOrder(Base):
     production_order_id: Mapped[str] = mapped_column(ForeignKey("production_orders.id", ondelete="RESTRICT"))
 
 
+class MasterLicensePlate(Base):
+    __tablename__ = "master_license_plates"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    mlp_number: Mapped[str] = mapped_column(String(60), unique=True, index=True)
+    location_code: Mapped[str] = mapped_column(ForeignKey("locations.code"), index=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+
+
 class LicensePlate(Base):
     __tablename__ = "license_plates"
     __table_args__ = (
@@ -136,6 +145,7 @@ class LicensePlate(Base):
     location_code: Mapped[str] = mapped_column(ForeignKey("locations.code"), index=True)
     status: Mapped[str] = mapped_column(String(30), default="AVAILABLE", index=True)
     version: Mapped[int] = mapped_column(default=1)
+    parent_mlp_id: Mapped[str | None] = mapped_column(ForeignKey("master_license_plates.id"), nullable=True, index=True)
 
 
 class ProcessOrderLP(Base):
@@ -172,6 +182,7 @@ class InventoryTransaction(Base):
     process_order_id: Mapped[str | None] = mapped_column(ForeignKey("process_orders.id"), nullable=True, index=True)
     actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     reason: Mapped[str] = mapped_column(String(200))
+    details: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

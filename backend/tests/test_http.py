@@ -162,7 +162,7 @@ class HttpTests(unittest.TestCase):
     def test_admin_creation_adjustment_archiving_and_access(self):
         self.login('operator', 'SteriOperator!2026')
         self.assertEqual(self.request('POST', f'/api/process-orders/{self.order_id}/edhr/snapshot')[0], 403)
-        self.assertEqual(self.request('GET', '/api/admin/materials')[0], 403)
+        self.assertEqual(self.request('GET', '/api/admin/materials')[0], 200)
         self.assertEqual(self.request('POST', '/api/admin/materials', {'values': {'code': 'TEST', 'description': 'Test'}, 'reason': 'Demo setup'})[0], 403)
         self.login('admin', 'SteriAdmin!2026')
         self.assertEqual(self.request('POST', f'/api/process-orders/{self.order_id}/edhr/snapshot')[0], 409)

@@ -1,4 +1,5 @@
 from decimal import Decimal
+import json
 from typing import Iterable
 
 from sqlalchemy.orm import Session
@@ -14,13 +15,15 @@ def record_inventory_change(
     transaction_type: str,
     reason: str,
     changes: Iterable[tuple[LicensePlate, str, str, str, str, Decimal, Decimal]],
-) -> None:
+    details: dict | None = None,
+) -> InventoryTransaction:
     """Record before/after state in the same transaction as the LP updates."""
     header = InventoryTransaction(
         actor_id=actor_id,
         process_order_id=process_order_id,
         transaction_type=transaction_type,
         reason=reason,
+        details=json.dumps(details or {}, sort_keys=True),
     )
     db.add(header)
     db.flush()
@@ -39,4 +42,5 @@ def record_inventory_change(
                 after_quantity=after_qty,
             )
         )
+    return header
 

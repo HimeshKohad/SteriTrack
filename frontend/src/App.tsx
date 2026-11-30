@@ -7,6 +7,7 @@ import BatchReview from './BatchReview'
 import InventoryExplorer from './InventoryExplorer'
 import Checklist from './Checklist'
 import AdminData from './AdminData'
+import Transactions from './Transactions'
 import ReportStatus from './ReportStatus'
 import ReferenceSearch from './ReferenceSearch'
 import OrderHistory, { AuditTrail } from './OrderHistory'
@@ -42,7 +43,7 @@ function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [showReport, setShowReport] = useState(false)
-  const [workspace, setWorkspace] = useState<'loads' | 'review' | 'inventory' | 'admin'>('loads')
+  const [workspace, setWorkspace] = useState<'loads' | 'review' | 'inventory' | 'admin' | 'transactions'>('loads')
   const workspaceHeading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (user) workspaceHeading.current?.focus() }, [workspace, user?.id])
 
@@ -140,7 +141,7 @@ function App() {
     setShowReport(false)
   }
 
-  const workspaceLabel = { loads: 'Load management', review: 'Batch review', inventory: 'Inventory explorer', admin: 'Admin data management' }[workspace]
+  const workspaceLabel = { loads: 'Load management', review: 'Batch review', inventory: 'Inventory explorer', admin: 'Master Data', transactions: 'Transactions' }[workspace]
 
   if (loading) return <div className="boot-screen"><div className="brand-mark">S</div><span>Opening SteriTrack…</span></div>
   if (!user) return <LoginScreen onSignIn={signIn} busy={busy} error={error} />
@@ -154,8 +155,9 @@ function App() {
         <nav aria-label="Workspaces">
         <button className={`nav-item ${workspace === 'loads' ? 'active' : ''}`} aria-current={workspace === 'loads' ? 'page' : undefined} onClick={() => { setWorkspace('loads'); setOffset(0); setStatusFilter(''); setShowReport(false) }}><span className="nav-icon" aria-hidden="true">▦</span>Load management</button>
         <button className={`nav-item ${workspace === 'review' ? 'active' : ''}`} aria-current={workspace === 'review' ? 'page' : undefined} onClick={() => { setWorkspace('review'); setOffset(0); setStatusFilter(''); setLifecycleFilter(''); setRoomFilter('') }}><span className="nav-icon" aria-hidden="true">◷</span>Batch review</button>
+        <button className={`nav-item ${workspace === 'transactions' ? 'active' : ''}`} aria-current={workspace === 'transactions' ? 'page' : undefined} onClick={() => setWorkspace('transactions')}><span className="nav-icon" aria-hidden="true">⇄</span>Transactions</button>
         <button className={`nav-item ${workspace === 'inventory' ? 'active' : ''}`} aria-current={workspace === 'inventory' ? 'page' : undefined} onClick={() => setWorkspace('inventory')}><span className="nav-icon" aria-hidden="true">▤</span>Inventory</button>
-        {user.role === 'ADMINISTRATOR' && <button className={`nav-item ${workspace === 'admin' ? 'active' : ''}`} aria-current={workspace === 'admin' ? 'page' : undefined} onClick={() => setWorkspace('admin')}><span className="nav-icon" aria-hidden="true">⚙</span>Admin data</button>}
+        <button className={`nav-item ${workspace === 'admin' ? 'active' : ''}`} aria-current={workspace === 'admin' ? 'page' : undefined} onClick={() => setWorkspace('admin')}><span className="nav-icon" aria-hidden="true">⚙</span>Master Data</button>
         </nav>
         <div className="sidebar-bottom">
           <div className="demo-note"><span className="note-dot" />Demo environment<small>Fictional data · not for production use</small></div>
@@ -166,7 +168,7 @@ function App() {
       <main className="main-area" id="workspace-content" tabIndex={-1}>
         <header className="topbar"><div className="breadcrumb">Operations <span>/</span> {workspaceLabel}</div><div className="topbar-right"><span className="environment"><i /> DEMO</span><button className="icon-button" title="Refresh" aria-label="Refresh workspace" onClick={() => refresh().catch((cause) => setError(cause.message))}>⟳</button><div className="top-avatar">{user.display_name.slice(0, 1)}</div></div></header>
         <div className="page-wrap">
-          <section className="page-heading"><div><div className="eyebrow">MANUFACTURING EXECUTION</div><h1 ref={workspaceHeading} tabIndex={-1}>{workspaceLabel}</h1><p>{workspace === 'admin' ? 'Create, maintain, archive, and restore demo records with a recorded reason.' : workspace === 'inventory' ? 'Explore stock, trace material changes, and inspect LP transaction history.' : workspace === 'loads' ? 'Track process orders, sterilization, and quality release in one view.' : 'Review completed records, track corrections, and approve quality release.'}</p></div><button className="button button-quiet" onClick={() => refresh().catch((cause) => setError(cause.message))}>↻ <span>Refresh</span></button></section>
+          <section className="page-heading"><div><div className="eyebrow">MANUFACTURING EXECUTION</div><h1 ref={workspaceHeading} tabIndex={-1}>{workspaceLabel}</h1><p>{workspace === 'transactions' ? 'Move, split, merge, and group stock with complete inventory traceability.' : workspace === 'admin' ? 'Browse master records. Administrators can maintain them with a recorded reason.' : workspace === 'inventory' ? 'Explore stock, trace material changes, and inspect LP transaction history.' : workspace === 'loads' ? 'Track process orders, sterilization, and quality release in one view.' : 'Review completed records, track corrections, and approve quality release.'}</p></div><button className="button button-quiet" onClick={() => refresh().catch((cause) => setError(cause.message))}>↻ <span>Refresh</span></button></section>
           {error && <div className="alert alert-error" role="alert"><span>!</span><div><strong>Action needs attention</strong><p role="alert">{error}</p></div><button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
           {notice && <div className="alert alert-success" role="status"><span>✓</span><div>{notice}</div><button aria-label="Dismiss notification" onClick={() => setNotice('')}>×</button></div>}
           <section className="metric-row">
@@ -175,7 +177,7 @@ function App() {
             <Metric label="RELEASED ORDERS" value={metrics.released} icon="✓" tone="green" />
           </section>
 
-          {workspace === 'admin' && user.role === 'ADMINISTRATOR' ? <AdminData onChanged={() => refresh()} onOrder={openOrder} /> : workspace === 'inventory' ? <InventoryExplorer onOrder={openOrder} /> : <>
+          {workspace === 'admin' ? <AdminData canEdit={user.role === 'ADMINISTRATOR'} onChanged={() => refresh()} onOrder={openOrder} /> : workspace === 'transactions' ? <Transactions user={user} onChanged={() => refresh()} /> : workspace === 'inventory' ? <InventoryExplorer onOrder={openOrder} /> : <>
           <div className="review-filters list-controls"><label>Find process order<input value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0) }} placeholder="Search all order numbers" /></label><label>Lifecycle<select value={lifecycleFilter} onChange={(e) => { setLifecycleFilter(e.target.value); setOffset(0) }}><option value="">All order states</option>{(workspace === 'review' ? ['COMPLETED', 'RELEASED'] : ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'RELEASED']).map((state) => <option key={state} value={state}>{titleFor(state)}</option>)}</select></label><label>Room<select value={roomFilter} onChange={(e) => { setRoomFilter(e.target.value); setOffset(0) }}><option value="">All rooms</option>{['ROOM_1','ROOM_2','ROOM_3'].map((room) => <option key={room} value={room}>{roomName(room)}</option>)}</select></label><button className="button button-quiet" onClick={() => { setSearch(''); setLifecycleFilter(''); setRoomFilter(''); setStatusFilter(''); setOffset(0) }}>Clear filters</button>{workspace === 'review' && <label>Quality status<select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setOffset(0) }}><option value="">All statuses</option><option value="PENDING_QA">Pending QA</option><option value="PENDING_PRODUCTION">Pending Production</option><option value="CORRECTION_REQUIRED">Correction required</option><option value="APPROVED">Approved</option></select></label>}<div className="pagination"><span>{total ? offset + 1 : 0}–{Math.min(offset + 25, total)} of {total.toLocaleString()}</span><button className="button button-quiet" disabled={offset === 0 || busy} onClick={() => setOffset(Math.max(0, offset - 25))}>← Previous</button><button className="button button-quiet" disabled={offset + 25 >= total || busy} onClick={() => setOffset(offset + 25)}>Next →</button></div></div>
           {workspace === 'review' ? <BatchReview orders={orders} onOpen={(order) => openOrder(order.id)} /> : <section className="content-grid">
             <div className="panel order-panel">

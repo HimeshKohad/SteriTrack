@@ -16,6 +16,7 @@ The application uses fictional data and public demonstration accounts. Steriliza
 - Versioned checklists, correction revisions, QA approval followed by Production approval, and retained review history.
 - Final eDHR snapshots saved in the release transaction, with JSON/PDF exports and SHA-256 integrity checks.
 - Administrator maintenance, archive/restore, and version-checked stock adjustments with required reasons and audit history.
+- Transactions for LP move, split, quantity merge, MLP grouping/unpacking, and whole-container movement.
 - Light/dark themes, keyboard navigation, and responsive layouts.
 
 ## Technology
@@ -85,6 +86,27 @@ python -m app.seed_bulk --orders 2000 --locations 1000 --material-pairs 500
 
 The generator is additive, can be rerun, and accepts only local database connections. Do not run multiple seeders concurrently.
 
+## Transactions and Master Data
+
+The **Transactions** workspace provides an operation dropdown and a form for the selected operation. All shown fields are required. Missing fields and database validation failures open an error dialog. Every successful operation records the actor, reason, source/destination, and inventory balances in the same database transaction.
+
+| Operation | Behavior |
+| --- | --- |
+| Move LP | Moves an available, unpacked LP to an active existing location. |
+| Split LP | Transfers a positive quantity smaller than the source balance to a new unique LP with the same material, batch, unit, and location. |
+| Merge LP → LP | Transfers the full source balance into an existing compatible destination LP; material, batch, unit, and location must match. The empty source remains as a Depleted record with its history. |
+| Merge LP → MLP | Groups an intact LP under an existing MLP at the same location. LP identities and balances remain unchanged. |
+| Unpack LP | Removes container membership without changing stock quantity or location. |
+| Move MLP | Moves the container and all its member LPs atomically. |
+
+An MLP is a container, not additional stock. Its displayed quantity is the sum of its member LP balances; inventory totals count each LP only once. Available stock may be handled after release, while final eDHR snapshots remain unchanged. In-process and quality-held stock stays under Load management. Grouped LPs must be unpacked before process-order start or individual stock operations.
+
+The **Master Data** workspace includes materials, batches, warehouse locations, LPs, MLPs, orders, and material mappings. Authenticated users can browse; Administrators can create, edit permitted fields, archive, and restore records with a reason. Nonempty MLPs cannot be archived or relocated through master-data edits. Use Transactions for their movement and membership changes.
+
+Administrators and Production Operators can perform transactions. The other seeded roles have read-only transaction access. Searchable transaction history is available in the Transactions workspace, and Inventory retains the LP ledger.
+
+After updating an existing database, run `alembic upgrade head`. Migration `0004_lp_transactions` adds MLP containers, optional LP membership, and transaction metadata without resetting existing data.
+
 ## Development checks
 
 ```powershell
@@ -95,7 +117,7 @@ npm run build
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The ordinary backend suite runs eleven isolated checks. Three PostgreSQL concurrency checks are opt-in:
+The ordinary backend suite runs sixteen isolated checks. Six PostgreSQL concurrency checks are opt-in:
 
 ```powershell
 # Backend directory; use the isolated local development database.
@@ -104,7 +126,7 @@ $env:STERITRACK_TEST_DATABASE_URL = 'postgresql+psycopg://steritrack@127.0.0.1:5
 Remove-Item Env:STERITRACK_TEST_DATABASE_URL
 ```
 
-Concurrency tests use temporary schemas and separate transactions; they cover shared-LP starts, group movements, and stale stock adjustments. Do not run them against a hosted database. GitHub Actions runs the frontend build and isolated backend suite.
+Concurrency tests use temporary schemas and separate transactions; they cover shared-LP starts, group movements, stale stock adjustments, split overdraw, duplicate merges, and duplicate MLP membership. Do not run them against a hosted database. GitHub Actions runs the frontend build and isolated backend suite.
 
 ## Hosting
 

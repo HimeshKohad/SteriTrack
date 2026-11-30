@@ -8,6 +8,7 @@ from app.api.orders import router as orders_router
 from app.api.reviews import router as reviews_router
 from app.api.inventory import router as inventory_router
 from app.api.admin import router as admin_router
+from app.api.transactions import router as transactions_router
 from app.database import engine
 from app.settings import settings
 
@@ -24,6 +25,7 @@ app.include_router(orders_router)
 app.include_router(reviews_router)
 app.include_router(inventory_router)
 app.include_router(admin_router)
+app.include_router(transactions_router)
 
 
 @app.get("/api/health")

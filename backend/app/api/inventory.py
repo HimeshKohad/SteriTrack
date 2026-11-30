@@ -1,10 +1,11 @@
+import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import (
-    Batch, InventoryTransaction, InventoryTransactionLine, LicensePlate, Location,
+    MasterLicensePlate, Batch, InventoryTransaction, InventoryTransactionLine, LicensePlate, Location,
     Material, ProcessOrder, ProcessOrderLP, User,
 )
 from app.security import allow_roles
@@ -19,7 +20,7 @@ def lp_record(lp, material, batch, location):
         'material_description': material.description, 'batch': batch.lot_code,
         'expiry_date': batch.expiry_date.isoformat() if batch.expiry_date else None,
         'quantity': str(lp.quantity), 'unit': lp.unit, 'location_code': lp.location_code,
-        'location_name': location.name, 'status': lp.status,
+        'location_name': location.name, 'status': lp.status, 'parent_mlp_id': lp.parent_mlp_id,
     }
 
 
@@ -57,6 +58,8 @@ def inventory_detail(lp_id: str, db: Session = Depends(get_db), user: User = Dep
     if not record:
         raise HTTPException(404, 'License plate not found')
     result = lp_record(*record)
+    container = db.get(MasterLicensePlate, record[0].parent_mlp_id) if record[0].parent_mlp_id else None
+    result['parent_mlp'] = container.mlp_number if container else None
     # Show a bounded, newest-first ledger with source order and actor for each event.
     ledger = db.execute(select(InventoryTransactionLine, InventoryTransaction, User)
         .join(InventoryTransaction, InventoryTransactionLine.transaction_id == InventoryTransaction.id)
@@ -67,7 +70,7 @@ def inventory_detail(lp_id: str, db: Session = Depends(get_db), user: User = Dep
         value for line, _, _ in ledger for value in (line.before_material_id, line.after_material_id)}))).all()}
     result['ledger'] = [{
         'id': line.id, 'type': tx.transaction_type, 'actor': actor.display_name,
-        'at': tx.occurred_at.isoformat(), 'reason': tx.reason,
+        'at': tx.occurred_at.isoformat(), 'reason': tx.reason, 'details': json.loads(tx.details),
         'before_status': line.before_status, 'after_status': line.after_status,
         'before_location': line.before_location, 'after_location': line.after_location,
         'before_material': materials[line.before_material_id], 'after_material': materials[line.after_material_id],

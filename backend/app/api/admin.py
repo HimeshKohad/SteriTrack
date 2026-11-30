@@ -9,15 +9,16 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import (AuditEvent, Batch, LicensePlate, Location, Material, MaterialTransformationMap,
-                       ProcessOrder, ProcessOrderLP, ProcessOrderProductionOrder, ProductionOrder, User)
+                       ProcessOrder, ProcessOrderLP, ProcessOrderProductionOrder, ProductionOrder, User, MasterLicensePlate)
 from app.security import allow_roles
 from app.services.audit import record_audit
 from app.services.inventory import record_inventory_change
 
 router = APIRouter(prefix='/api/admin', tags=['admin data management'])
 admin_user = allow_roles('ADMINISTRATOR')
+master_reader = allow_roles('ADMINISTRATOR', 'PRODUCTION_OPERATOR', 'QA_SUPERVISOR', 'PRODUCTION_SUPERVISOR', 'QA_OFFICER')
 MODELS = {'materials': Material, 'batches': Batch, 'locations': Location, 'production-orders': ProductionOrder,
-          'lps': LicensePlate, 'process-orders': ProcessOrder, 'material-mappings': MaterialTransformationMap}
+          'mlps': MasterLicensePlate, 'lps': LicensePlate, 'process-orders': ProcessOrder, 'material-mappings': MaterialTransformationMap}
 
 
 class Change(BaseModel):
@@ -76,6 +77,11 @@ class LPValues(StrictValues):
     unit: str = Field(pattern='^EA$')
 
 
+class MLPValues(StrictValues):
+    mlp_number: str = Field(min_length=2, max_length=60)
+    location_code: str = Field(min_length=2, max_length=50)
+
+
 class MappingValues(StrictValues):
     from_material: str = Field(min_length=2, max_length=60)
     to_material: str = Field(min_length=2, max_length=60)
@@ -83,9 +89,9 @@ class MappingValues(StrictValues):
 
 SCHEMAS = {'materials': MaterialValues, 'batches': BatchValues, 'locations': LocationValues,
            'production-orders': ProductionValues, 'process-orders': ProcessValues,
-           'lps': LPValues, 'material-mappings': MappingValues}
+           'mlps': MLPValues, 'lps': LPValues, 'material-mappings': MappingValues}
 IDENTIFIERS = {'materials': 'code', 'batches': 'lot_code', 'locations': 'code',
-               'production-orders': 'order_number', 'process-orders': 'order_number', 'lps': 'lp_number'}
+               'production-orders': 'order_number', 'process-orders': 'order_number', 'mlps': 'mlp_number', 'lps': 'lp_number'}
 
 
 def model_for(resource):
@@ -99,6 +105,10 @@ def serialize(record, db):
     if isinstance(record, LicensePlate):
         result.update(material_code=db.get(Material, record.material_id).code,
                       lot_code=db.get(Batch, record.batch_id).lot_code, active=record.status != 'ARCHIVED')
+    if isinstance(record, MasterLicensePlate):
+        members = list(db.scalars(select(LicensePlate).where(LicensePlate.parent_mlp_id == record.id).order_by(LicensePlate.lp_number)))
+        result.update(quantity=str(sum((lp.quantity for lp in members), Decimal(0))), unit='EA', member_count=len(members),
+                      members=[{'lp_number': lp.lp_number, 'quantity': str(lp.quantity), 'unit': lp.unit} for lp in members])
     if isinstance(record, MaterialTransformationMap):
         result.update(from_material=db.get(Material, record.from_material_id).code,
                       to_material=db.get(Material, record.to_material_id).code)
@@ -129,13 +139,13 @@ def commit(db):
 @router.get('/{resource}')
 def list_records(resource: str, q: str = Query(default='', max_length=80), offset: int = Query(default=0, ge=0),
                  limit: int = Query(default=25, ge=1, le=100), include_archived: bool = False,
-                 db: Session = Depends(get_db), user: User = Depends(admin_user)):
+                 db: Session = Depends(get_db), user: User = Depends(master_reader)):
     model = model_for(resource)
     statement = select(model)
     if not include_archived:
         statement = statement.where(model.status != 'ARCHIVED' if model is LicensePlate else model.active.is_(True))
     fields = [column for column in model.__table__.columns if column.name in
-              ('code', 'name', 'description', 'order_number', 'lp_number', 'lot_code')]
+              ('code', 'name', 'description', 'order_number', 'lp_number', 'mlp_number', 'lot_code')]
     if q and fields:
         statement = statement.where(or_(*[column.icontains(q, autoescape=True) for column in fields]))
     total = db.scalar(select(func.count()).select_from(statement.subquery()))
@@ -145,7 +155,7 @@ def list_records(resource: str, q: str = Query(default='', max_length=80), offse
 
 
 @router.get('/{resource}/{record_id}/history')
-def record_history(resource: str, record_id: str, db: Session = Depends(get_db), user: User = Depends(admin_user)):
+def record_history(resource: str, record_id: str, db: Session = Depends(get_db), user: User = Depends(master_reader)):
     model = model_for(resource)
     if not db.get(model, record_id):
         raise HTTPException(404, 'Record not found')
@@ -170,6 +180,8 @@ def create_record(resource: str, change: Change, db: Session = Depends(get_db), 
         batch = active_reference(db, Batch, Batch.lot_code, values.pop('lot_code'), 'Batch')
         active_reference(db, Location, Location.code, values['location_code'], 'Location')
         values.update(material_id=material.id, batch_id=batch.id, status='AVAILABLE')
+    if model is MasterLicensePlate:
+        active_reference(db, Location, Location.code, values['location_code'], 'Location')
     if model is MaterialTransformationMap:
         source = active_reference(db, Material, Material.code, values.pop('from_material'), 'Source material')
         target = active_reference(db, Material, Material.code, values.pop('to_material'), 'Target material')
@@ -211,6 +223,11 @@ def edit_record(resource: str, record_id: str, change: Change, db: Session = Dep
         values = SCHEMAS[resource].model_validate(change.values).model_dump()
     except ValidationError as exc:
         raise HTTPException(422, exc.errors(include_context=False))
+    if model is MasterLicensePlate:
+        active_reference(db, Location, Location.code, values['location_code'], 'Location')
+        if db.scalar(select(LicensePlate.id).where(LicensePlate.parent_mlp_id == record.id).limit(1)):
+            raise HTTPException(409, 'Use Move MLP in Transactions to relocate a nonempty container')
+        record.version += 1
     identifier = IDENTIFIERS[resource]
     if values[identifier] != getattr(record, identifier):
         raise HTTPException(409, 'Business identifiers cannot be renamed; create a new record')
@@ -245,6 +262,10 @@ def archive_record(resource: str, record_id: str, change: Change, db: Session = 
         raise HTTPException(409, 'The three configured process rooms cannot be archived')
     if model is ProcessOrder and record.status != 'ASSIGNED':
         raise HTTPException(409, 'Only Assigned process orders may be archived')
+    if model is MasterLicensePlate and db.scalar(select(LicensePlate.id).where(LicensePlate.parent_mlp_id == record.id).limit(1)):
+        raise HTTPException(409, 'Unpack all LPs before archiving an MLP')
+    if model is Location and db.scalar(select(MasterLicensePlate.id).where(MasterLicensePlate.location_code == record.code, MasterLicensePlate.active.is_(True)).limit(1)):
+        raise HTTPException(409, 'Location contains active MLPs')
     if model in (Material, Batch, Location):
         column, value = (LicensePlate.material_id, record.id) if model is Material else (LicensePlate.batch_id, record.id) if model is Batch else (LicensePlate.location_code, record.code)
         if db.scalar(select(LicensePlate.id).where(column == value, LicensePlate.status != 'ARCHIVED').limit(1)):
@@ -254,7 +275,7 @@ def archive_record(resource: str, record_id: str, change: Change, db: Session = 
         ProcessOrderProductionOrder.production_order_id == record.id, ProcessOrder.active.is_(True)).limit(1)):
         raise HTTPException(409, 'Unlink this production order from active process orders first')
     if model is LicensePlate:
-        if record.quantity != 0 or started_lp_order(db, record.id):
+        if record.quantity != 0 or record.parent_mlp_id or started_lp_order(db, record.id):
             raise HTTPException(409, 'Only empty LPs without started manufacturing history may be archived')
         record.status = 'ARCHIVED'
         record.version += 1
@@ -287,6 +308,8 @@ def restore_record(resource: str, record_id: str, change: Change, db: Session = 
         record_inventory_change(db, actor_id=user.id, process_order_id=None, transaction_type='ADMIN_LP_RESTORE', reason=change.reason,
             changes=[(record, 'ARCHIVED', record.location_code, record.material_id, record.material_id, record.quantity, record.quantity)])
     else:
+        if model is MasterLicensePlate:
+            active_reference(db, Location, Location.code, record.location_code, 'Location')
         record.active = True
         if model is ProcessOrder:
             record.version += 1
@@ -316,7 +339,7 @@ def adjust_stock(record_id: str, change: StockAdjustment, db: Session = Depends(
         raise HTTPException(404, 'LP not found')
     if lp.version != change.expected_version:
         raise HTTPException(409, 'LP has changed; refresh before adjusting')
-    if lp.status != 'AVAILABLE' or started_lp_order(db, lp.id):
+    if lp.status != 'AVAILABLE' or lp.parent_mlp_id or started_lp_order(db, lp.id):
         raise HTTPException(409, 'Only Available LPs without started manufacturing history may be adjusted')
     active_reference(db, Location, Location.code, change.location_code, 'Location')
     before = serialize(lp, db)
