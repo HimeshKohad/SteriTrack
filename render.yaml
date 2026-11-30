@@ -1,0 +1,26 @@
+# Proposed hosting configuration. No resources are created by this file alone.
+services:
+  - type: web
+    name: steritrack-demo
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: bash scripts/render-build.sh
+    startCommand: bash scripts/render-start.sh
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.15
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: ENVIRONMENT
+        value: production
+      - key: SERVE_FRONTEND
+        value: "true"
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
