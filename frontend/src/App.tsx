@@ -11,6 +11,8 @@ import Transactions from './Transactions'
 import ReportStatus from './ReportStatus'
 import ReferenceSearch from './ReferenceSearch'
 import OrderHistory, { AuditTrail } from './OrderHistory'
+import BrandMark from './BrandMark'
+import AccountMenu, { ProfileDialog, userInitials } from './AccountMenu'
 
 const DEMO_LOGINS = [
   { username: 'admin', password: 'SteriAdmin!2026', role: 'Administrator' },
@@ -25,6 +27,8 @@ const roomName = (code: string) => ({ ROOM_1: 'Room 1 · Precell', ROOM_2: 'Room
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const [selected, setSelected] = useState<ProcessOrder | null>(null)
   const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState('')
@@ -95,8 +99,12 @@ function App() {
   }
 
   async function signOut() {
-    latestLoad.current += 1
-    try { await api('/api/auth/logout', { method: 'POST' }) } finally {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await api('/api/auth/logout', { method: 'POST' })
+      latestLoad.current += 1
+      setProfileOpen(false)
       setUser(null)
       setOrders([])
       setReferences(null)
@@ -111,6 +119,10 @@ function App() {
       setShowReport(false)
       setError('')
       setNotice('')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to sign out. Please try again.')
+    } finally {
+      setSigningOut(false)
     }
   }
 
@@ -143,14 +155,14 @@ function App() {
 
   const workspaceLabel = { loads: 'Load management', review: 'Batch review', inventory: 'Inventory explorer', admin: 'Master Data', transactions: 'Transactions' }[workspace]
 
-  if (loading) return <div className="boot-screen"><div className="brand-mark">S</div><span>Opening SteriTrack…</span></div>
+  if (loading) return <div className="boot-screen"><BrandMark /><span>Opening SteriTrack…</span></div>
   if (!user) return <LoginScreen onSignIn={signIn} busy={busy} error={error} />
 
   return (
     <div className="app-shell">
       <a className="skip-link no-print" href="#workspace-content">Skip to workspace content</a>
       <aside className="sidebar">
-        <div className="brand-lockup"><div className="brand-mark">S</div><div><strong>SteriTrack</strong><small>MES DEMO PLATFORM</small></div></div>
+        <div className="brand-lockup"><BrandMark /><div><strong>SteriTrack</strong><small>MANUFACTURING INTELLIGENCE</small></div></div>
         <div className="side-label">WORKSPACE</div>
         <nav aria-label="Workspaces">
         <button className={`nav-item ${workspace === 'loads' ? 'active' : ''}`} aria-current={workspace === 'loads' ? 'page' : undefined} onClick={() => { setWorkspace('loads'); setOffset(0); setStatusFilter(''); setShowReport(false) }}><span className="nav-icon" aria-hidden="true">▦</span>Load management</button>
@@ -161,12 +173,12 @@ function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="demo-note"><span className="note-dot" />Demo environment<small>Fictional data · not for production use</small></div>
-          <button className="user-menu" onClick={signOut} aria-label={`Sign out ${user.display_name}`} title="Sign out"><span className="avatar">{user.display_name.slice(0, 1)}</span><span className="user-name"><strong>{user.display_name}</strong><small>{titleFor(user.role)}</small></span><span className="logout">↗</span></button>
+          <button className="user-menu" onClick={() => setProfileOpen(true)} aria-label={`View profile for ${user.display_name}`} title="View profile"><span className="avatar">{userInitials(user)}</span><span className="user-name"><strong>{user.display_name}</strong><small>{titleFor(user.role)}</small></span><span className="logout" aria-hidden="true">⋯</span></button>
         </div>
       </aside>
 
       <main className="main-area" id="workspace-content" tabIndex={-1}>
-        <header className="topbar"><div className="breadcrumb">Operations <span>/</span> {workspaceLabel}</div><div className="topbar-right"><span className="environment"><i /> DEMO</span><button className="icon-button" title="Refresh" aria-label="Refresh workspace" onClick={() => refresh().catch((cause) => setError(cause.message))}>⟳</button><div className="top-avatar">{user.display_name.slice(0, 1)}</div></div></header>
+        <header className="topbar"><div className="breadcrumb">Operations <span>/</span> {workspaceLabel}</div><div className="topbar-right"><span className="environment"><i /> DEMO</span><button className="icon-button" title="Refresh" aria-label="Refresh workspace" onClick={() => refresh().catch((cause) => setError(cause.message))}>⟳</button><AccountMenu user={user} onProfile={() => setProfileOpen(true)} onSignOut={signOut} signingOut={signingOut} /></div></header>
         <div className="page-wrap">
           <section className="page-heading"><div><div className="eyebrow">MANUFACTURING EXECUTION</div><h1 ref={workspaceHeading} tabIndex={-1}>{workspaceLabel}</h1><p>{workspace === 'transactions' ? 'Move, split, merge, and group stock with complete inventory traceability.' : workspace === 'admin' ? 'Browse master records. Administrators can maintain them with a recorded reason.' : workspace === 'inventory' ? 'Explore stock, trace material changes, and inspect LP transaction history.' : workspace === 'loads' ? 'Track process orders, sterilization, and quality release in one view.' : 'Review completed records, track corrections, and approve quality release.'}</p></div><button className="button button-quiet" onClick={() => refresh().catch((cause) => setError(cause.message))}>↻ <span>Refresh</span></button></section>
           {error && <div className="alert alert-error" role="alert"><span>!</span><div><strong>Action needs attention</strong><p role="alert">{error}</p></div><button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
@@ -204,6 +216,7 @@ function App() {
           <footer className="page-footer"><span>STERITRACK PORTFOLIO DEMONSTRATION</span><span>Fictional workflow · No regulatory claim</span></footer>
         </div>
       </main>
+      {profileOpen && <ProfileDialog user={user} onClose={() => setProfileOpen(false)} />}
     </div>
   )
 }
@@ -213,7 +226,7 @@ function LoginScreen({ onSignIn, busy, error }: { onSignIn: (u: string, p: strin
   const [password, setPassword] = useState('SteriOperator!2026')
   const submit = (event: FormEvent) => { event.preventDefault(); onSignIn(username, password) }
   return <div className="login-page">
-    <div className="login-left"><div className="brand-lockup"><div className="brand-mark">S</div><div><strong>SteriTrack</strong><small>MES DEMO PLATFORM</small></div></div><div className="login-story"><div className="eyebrow">DIGITAL TRACEABILITY, END TO END</div><h1>From material<br />to <em>manufacturing record.</em></h1><p>A fictional MedTech execution workflow for demonstrating material traceability, operator records, and quality approvals.</p><div className="story-points"><div><b>01</b><span>Material &amp; LP traceability</span></div><div><b>02</b><span>Controlled process execution</span></div><div><b>03</b><span>Sequential quality release</span></div></div></div><div className="login-disclaimer">Portfolio demonstration only · Not validated or intended for manufacturing use</div></div>
+    <div className="login-left"><div className="brand-lockup"><BrandMark /><div><strong>SteriTrack</strong><small>MANUFACTURING INTELLIGENCE</small></div></div><div className="login-story"><div className="eyebrow">DIGITAL TRACEABILITY, END TO END</div><h1>From material<br />to <em>manufacturing record.</em></h1><p>A fictional MedTech execution workflow for demonstrating material traceability, operator records, and quality approvals.</p><div className="story-points"><div><b>01</b><span>Material &amp; LP traceability</span></div><div><b>02</b><span>Controlled process execution</span></div><div><b>03</b><span>Sequential quality release</span></div></div></div><div className="login-disclaimer">Portfolio demonstration only · Not validated or intended for manufacturing use</div></div>
     <div className="login-right"><div className="login-card"><div className="eyebrow">WELCOME BACK</div><h2>Sign in to SteriTrack</h2><p>Use one of the seeded demo roles to explore the workflow.</p><form onSubmit={submit}><label>Username<input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required disabled={busy} /></label><label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required disabled={busy} /></label>{error && <div className="form-error" role="alert">{error}</div>}<button className="button button-primary full-width" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <span>→</span></button></form><div className="demo-account-title">QUICK DEMO ACCOUNTS</div><div className="account-list">{DEMO_LOGINS.map((demo) => <button key={demo.username} disabled={busy} onClick={() => { setUsername(demo.username); setPassword(demo.password) }}><span className="account-dot">{demo.role[0]}</span><span><strong>{demo.role}</strong><small>{demo.username}</small></span><span className="account-use">Use</span></button>)}</div><div className="login-secure">▣ <span>Role-based access · HttpOnly session cookie</span></div></div><div className="login-foot">SteriTrack <span>·</span> Product and workflow are fictional</div></div>
   </div>
 }
@@ -340,7 +353,7 @@ function EdhrPanel({ order, user, onClose }: { order: ProcessOrder; user: User; 
   if (error) return <div className="panel"><button className="text-button" onClick={onClose}>← Back to order</button><p role="alert">{error}</p></div>
   if (!report) return <div className="panel report-panel" role="status">Loading eDHR…</div>
   const responses = report.form?.responses || []
-  return <div className="panel report-panel"><div className="report-toolbar no-print"><button className="text-button" onClick={onClose}>← Back to order</button><button className="button button-primary" onClick={() => window.print()}>Print eDHR <span>↗</span></button></div><div className="report-brand"><div className="brand-mark">S</div><div><b>SteriTrack</b><small>ELECTRONIC DEVICE HISTORY RECORD · DEMO</small></div><span className="report-stamp">FICTIONAL RECORD</span></div><div className="report-title"><div className="eyebrow">PROCESS ORDER RECORD</div><h1>{report.order_number}</h1><p>{report.report_metadata?.state === 'FINAL' ? 'Saved' : 'Preview generated'} {new Date(report.report_metadata?.generated_at || Date.now()).toLocaleString()} · Fictional manufacturing record</p></div><ReportStatus metadata={report.report_metadata} integrity={report.document_integrity} orderId={order.id} canSave={['ADMINISTRATOR', 'PRODUCTION_SUPERVISOR'].includes(user.role)} saving={saving} onSave={saveSnapshot} /><div className="report-grid"><ReportField label="Process order status" value={titleFor(report.status)} /><ReportField label="Quality status" value={titleFor(report.review_status)} /><ReportField label="Current room" value={roomName(report.room_code)} /><ReportField label="Cycle state" value={titleFor(report.cycle_status)} /></div><ReportSection title="Production orders">{report.production_orders.map((po: any) => <p key={po.id}>{po.order_number} · {titleFor(po.status)} · actual {po.actual_quantity}</p>)}</ReportSection><ReportSection title="License plates & material genealogy">{report.lps.map((lp: LP) => <p key={lp.id}><b>{lp.lp_number}</b> · {lp.material_code} · Lot {lp.batch} · {lp.quantity} {lp.unit} · {titleFor(lp.status)} · Expiry {lp.expiry_date ? new Date(lp.expiry_date).toLocaleDateString() : 'not specified'}</p>)}{report.transformations.map((t: any, i: number) => <p key={i} className="report-subline">Transformation: {t.lp_number || report.lps.find((lp: LP) => lp.id === t.lp_id)?.lp_number || t.lp_id} {t.from_material} → {t.to_material} · same batch {t.batch} · {t.quantity} EA</p>)}</ReportSection><ReportSection title="Room movement history">{report.movement_history.map((m: any, i: number) => <p key={i}>{roomName(m.from)} → {roomName(m.to)} · {m.actor} · {m.at ? new Date(m.at).toLocaleString() : ''}</p>)}</ReportSection><ReportSection title="Simulated sterilization attempts">{report.cycle_attempts.map((c: any) => <div key={c.attempt}><p>Attempt {c.attempt}: <b>{c.outcome}</b> · {c.resource_code || 'Sterilizer'} · {c.actor || 'Operator'}{c.disposition ? ` · QA disposition: ${c.disposition.comments}` : ''} · {c.occurred_at ? new Date(c.occurred_at).toLocaleString() : ''}</p><p className="report-subline">Fictional parameters: {c.parameters}</p></div>)}</ReportSection><ReportSection title="Operator checklist history">{report.form_history?.length ? report.form_history.map((item: any) => <div key={item.revision}><p>{item.version_name} v{item.version_number} · response revision {item.revision} · {item.submitted_by || 'Operator'} · {item.submitted_at ? new Date(item.submitted_at).toLocaleString() : ''}</p>{item.responses.map((r: any) => <p key={r.field_key} className="report-subline">{titleFor(r.field_key)}: {r.value}</p>)}</div>) : responses.length ? responses.map((r: any) => <p key={r.field_key}>{titleFor(r.field_key)}: {r.value}</p>) : <p>No checklist submitted.</p>}</ReportSection><ReportSection title="Approvals & correction history">{report.approvals?.length ? report.approvals.map((a: any, i: number) => <p key={i}>Revision {a.revision} · {titleFor(a.stage)} · {a.decision} · {a.actor} · {a.comments} · {a.decided_at ? new Date(a.decided_at).toLocaleString() : ''}</p>) : <p>No approval decision recorded.</p>}</ReportSection><ReportSection title="Audit history"><AuditTrail events={report.audit || []} /></ReportSection><div className="report-disclaimer">This is a fictional portfolio demonstration. It is not validated, certified, or intended for manufacturing use.</div></div>
+  return <div className="panel report-panel"><div className="report-toolbar no-print"><button className="text-button" onClick={onClose}>← Back to order</button><button className="button button-primary" onClick={() => window.print()}>Print eDHR <span>↗</span></button></div><div className="report-brand"><BrandMark /><div><b>SteriTrack</b><small>ELECTRONIC DEVICE HISTORY RECORD · DEMO</small></div><span className="report-stamp">FICTIONAL RECORD</span></div><div className="report-title"><div className="eyebrow">PROCESS ORDER RECORD</div><h1>{report.order_number}</h1><p>{report.report_metadata?.state === 'FINAL' ? 'Saved' : 'Preview generated'} {new Date(report.report_metadata?.generated_at || Date.now()).toLocaleString()} · Fictional manufacturing record</p></div><ReportStatus metadata={report.report_metadata} integrity={report.document_integrity} orderId={order.id} canSave={['ADMINISTRATOR', 'PRODUCTION_SUPERVISOR'].includes(user.role)} saving={saving} onSave={saveSnapshot} /><div className="report-grid"><ReportField label="Process order status" value={titleFor(report.status)} /><ReportField label="Quality status" value={titleFor(report.review_status)} /><ReportField label="Current room" value={roomName(report.room_code)} /><ReportField label="Cycle state" value={titleFor(report.cycle_status)} /></div><ReportSection title="Production orders">{report.production_orders.map((po: any) => <p key={po.id}>{po.order_number} · {titleFor(po.status)} · actual {po.actual_quantity}</p>)}</ReportSection><ReportSection title="License plates & material genealogy">{report.lps.map((lp: LP) => <p key={lp.id}><b>{lp.lp_number}</b> · {lp.material_code} · Lot {lp.batch} · {lp.quantity} {lp.unit} · {titleFor(lp.status)} · Expiry {lp.expiry_date ? new Date(lp.expiry_date).toLocaleDateString() : 'not specified'}</p>)}{report.transformations.map((t: any, i: number) => <p key={i} className="report-subline">Transformation: {t.lp_number || report.lps.find((lp: LP) => lp.id === t.lp_id)?.lp_number || t.lp_id} {t.from_material} → {t.to_material} · same batch {t.batch} · {t.quantity} EA</p>)}</ReportSection><ReportSection title="Room movement history">{report.movement_history.map((m: any, i: number) => <p key={i}>{roomName(m.from)} → {roomName(m.to)} · {m.actor} · {m.at ? new Date(m.at).toLocaleString() : ''}</p>)}</ReportSection><ReportSection title="Simulated sterilization attempts">{report.cycle_attempts.map((c: any) => <div key={c.attempt}><p>Attempt {c.attempt}: <b>{c.outcome}</b> · {c.resource_code || 'Sterilizer'} · {c.actor || 'Operator'}{c.disposition ? ` · QA disposition: ${c.disposition.comments}` : ''} · {c.occurred_at ? new Date(c.occurred_at).toLocaleString() : ''}</p><p className="report-subline">Fictional parameters: {c.parameters}</p></div>)}</ReportSection><ReportSection title="Operator checklist history">{report.form_history?.length ? report.form_history.map((item: any) => <div key={item.revision}><p>{item.version_name} v{item.version_number} · response revision {item.revision} · {item.submitted_by || 'Operator'} · {item.submitted_at ? new Date(item.submitted_at).toLocaleString() : ''}</p>{item.responses.map((r: any) => <p key={r.field_key} className="report-subline">{titleFor(r.field_key)}: {r.value}</p>)}</div>) : responses.length ? responses.map((r: any) => <p key={r.field_key}>{titleFor(r.field_key)}: {r.value}</p>) : <p>No checklist submitted.</p>}</ReportSection><ReportSection title="Approvals & correction history">{report.approvals?.length ? report.approvals.map((a: any, i: number) => <p key={i}>Revision {a.revision} · {titleFor(a.stage)} · {a.decision} · {a.actor} · {a.comments} · {a.decided_at ? new Date(a.decided_at).toLocaleString() : ''}</p>) : <p>No approval decision recorded.</p>}</ReportSection><ReportSection title="Audit history"><AuditTrail events={report.audit || []} /></ReportSection><div className="report-disclaimer">This is a fictional portfolio demonstration. It is not validated, certified, or intended for manufacturing use.</div></div>
 }
 
 function ReportField({ label, value }: { label: string; value: string }) { return <div className="report-field"><small>{label}</small><b>{value}</b></div> }
