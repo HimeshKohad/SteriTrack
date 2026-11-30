@@ -7,7 +7,7 @@ type StockDetail = Stock & { ledger: LedgerLine[]; orders: { id: string; order_n
 type StockPage = { items: Stock[]; total: number; quantities: { unit: string; quantity: string }[] }
 const label = (value: string) => value.replaceAll('_', ' ').toLowerCase()
 
-export default function InventoryExplorer({ onOrder }: { onOrder: (id: string) => void }) {
+export default function InventoryExplorer({ onOrder, refreshVersion = 0 }: { onOrder: (id: string) => void; refreshVersion?: number }) {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [offset, setOffset] = useState(0)
@@ -28,7 +28,7 @@ export default function InventoryExplorer({ onOrder }: { onOrder: (id: string) =
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [search, status, offset, revision])
+  }, [search, status, offset, revision, refreshVersion])
 
   useEffect(() => {
     let cancelled = false
@@ -37,7 +37,7 @@ export default function InventoryExplorer({ onOrder }: { onOrder: (id: string) =
       .then((data) => { if (!cancelled) setDetail(data) })
       .catch((cause) => { if (!cancelled) setError(cause.message) })
     return () => { cancelled = true }
-  }, [selectedId, revision])
+  }, [selectedId, revision, refreshVersion])
 
   return <section className="inventory-workspace">
     <div className="review-filters list-controls"><label>Find inventory<input value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder="LP, material, batch, or location" /></label><label>Stock status<select value={status} onChange={(event) => { setStatus(event.target.value); setOffset(0) }}><option value="">All statuses</option><option value="AVAILABLE">Available</option><option value="IN_PROCESS">In process</option><option value="QUALITY_HOLD">Quality hold</option><option value="DEPLETED">Depleted</option></select></label><button className="button button-outline" onClick={() => setRevision((value) => value + 1)}>Refresh inventory</button></div>

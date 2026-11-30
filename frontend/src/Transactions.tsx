@@ -33,7 +33,7 @@ function RecordInput({ label, kind, value, onChange, disabled }: { label: string
   return <label>{label}<input aria-required="true" list={listId} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} maxLength={kind === 'LOCATION' ? 50 : 60} autoComplete="off" placeholder={`Enter an existing ${kind === 'LOCATION' ? 'location code' : kind}`} aria-describedby={error ? `${listId}-error` : undefined} /><datalist id={listId}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</datalist>{error && <small id={`${listId}-error`} role="alert">{error}</small>}</label>
 }
 
-export default function Transactions({ user, onChanged }: { user: User; onChanged: () => Promise<void> }) {
+export default function Transactions({ user, onChanged, refreshVersion = 0, active = true }: { user: User; onChanged: () => Promise<void>; refreshVersion?: number; active?: boolean }) {
   const [operation, setOperation] = useState<Operation>('MOVE_LP')
   const [source, setSource] = useState('')
   const [destinationType, setDestinationType] = useState<'LP' | 'MLP'>('LP')
@@ -62,7 +62,7 @@ export default function Transactions({ user, onChanged }: { user: User; onChange
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [search, offset, revision])
+  }, [search, offset, revision, refreshVersion])
   function choose(next: Operation) {
     setOperation(next); setSource(''); setDestination(''); setLocation(''); setQuantity(''); setNewLP(''); setReason(''); setResult(null); setError('')
   }
@@ -103,7 +103,7 @@ export default function Transactions({ user, onChanged }: { user: User; onChange
         {canWrite ? <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Processing…' : 'Perform transaction'}</button> : <p className="permission-note">Transactions are read-only for your role. An Administrator or Production Operator can perform them.</p>}
       </form>
     </div>
-    {error && <ErrorDialog key={error} message={error} onClose={() => setError('')} />}
+    {active && error && <ErrorDialog key={error} message={error} onClose={() => setError('')} />}
     {result && <section className="panel transaction-result" role="status"><div className="detail-section"><h2>Transaction completed</h2><p>{title(result.type)} · {result.id}</p>{result.balances.map((lp) => <p key={lp.lp_number}><strong>{lp.lp_number}</strong> · {Number(lp.quantity).toLocaleString()} {lp.unit} · {lp.location} · {title(lp.status)}</p>)}</div></section>}
     <section className="panel"><div className="panel-header"><div><h2>Transaction history</h2><p>Actor, reason, source, and destination are retained for each operation.</p></div></div><div className="detail-section"><label className="transaction-search">Find transaction<input value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder="LP, MLP, location, or reason" /></label>{historyError && <p role="alert" className="form-error">{historyError}</p>}<div aria-busy={loading}>{history.items.map((item) => <article className="stock-event" key={item.id}><div><strong>{title(item.type)}</strong><small>{item.actor} · {new Date(item.at).toLocaleString()}</small></div><p>{item.details.source}{item.details.destination ? ` → ${item.details.destination}` : ''}{item.details.destination_location ? ` → ${item.details.destination_location}` : ''}{item.details.from_mlp ? ` · unpacked from ${item.details.from_mlp}` : ''}</p><p>{item.reason}</p><small>{item.id}</small></article>)}{!history.items.length && <p className="inline-empty">{loading ? 'Loading transactions…' : 'No transactions match this search.'}</p>}</div><div className="pagination inventory-pagination"><span>{history.total ? offset + 1 : 0}–{Math.min(offset + 25, history.total)} of {history.total}</span><button className="button button-quiet" disabled={!offset || loading} onClick={() => setOffset(Math.max(0, offset - 25))}>← Previous</button><button className="button button-quiet" disabled={offset + 25 >= history.total || loading} onClick={() => setOffset(offset + 25)}>Next →</button></div></div></section>
   </section>

@@ -32,7 +32,7 @@ function Lookup({ field, value, onChange }: { field: Field; value: string; onCha
   return <><input list={id} value={value} onChange={(event) => onChange(event.target.value)} required autoComplete="off" placeholder="Type to search existing records" /><datalist id={id}>{rows.map((row) => <option key={row.id} value={String(row.code || row.lot_code)}>{String(row.description || row.name || '')}</option>)}</datalist></>
 }
 
-export default function AdminData({ onChanged, onOrder, canEdit }: { canEdit: boolean; onChanged: () => Promise<void>; onOrder: (id: string) => void }) {
+export default function AdminData({ onChanged, onOrder, canEdit, refreshVersion = 0 }: { canEdit: boolean; onChanged: () => Promise<void>; onOrder: (id: string) => void; refreshVersion?: number }) {
   const [resource, setResource] = useState('materials')
   const [search, setSearch] = useState('')
   const [archived, setArchived] = useState(false)
@@ -50,7 +50,7 @@ export default function AdminData({ onChanged, onOrder, canEdit }: { canEdit: bo
     let cancelled = false; setHistory([]); setHistoryError('')
     if (historyId) api<typeof history>(`/api/admin/${resource}/${historyId}/history`).then((data) => { if (!cancelled) setHistory(data) }).catch((cause) => { if (!cancelled) setHistoryError(cause.message) })
     return () => { cancelled = true }
-  }, [historyId, resource, revision])
+  }, [historyId, resource, revision, refreshVersion])
   const config = RESOURCES[resource]
   useEffect(() => {
     let cancelled = false
@@ -61,7 +61,7 @@ export default function AdminData({ onChanged, onOrder, canEdit }: { canEdit: bo
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [resource, search, offset, archived, revision])
+  }, [resource, search, offset, archived, revision, refreshVersion])
   return <section className="admin-workspace">
     <nav className="admin-tabs" aria-label="Master data resources">{Object.entries(RESOURCES).map(([key, item]) => <button aria-pressed={resource === key} className={`button ${resource === key ? 'button-primary' : 'button-quiet'}`} key={key} onClick={() => { setResource(key); setHistoryId(''); setOffset(0); setSearch(''); setNotice(''); setError(''); setEdit(null) }}>{item.label}</button>)}</nav>
     <div className="review-filters list-controls"><label>Search {config.label.toLowerCase()}<input value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder="Search identifiers or descriptions" /></label><label className="admin-checkbox"><input type="checkbox" checked={archived} onChange={(event) => { setArchived(event.target.checked); setOffset(0) }} />Include archived records</label>{canEdit && <button className="button button-primary" onClick={() => setEdit({ action: 'create' })}>＋ Add record</button>}</div>

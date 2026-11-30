@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { api } from './api'
 import type { LP, ProcessOrder, ReferenceData, User } from './api'
@@ -12,6 +12,7 @@ import ReportStatus from './ReportStatus'
 import ReferenceSearch from './ReferenceSearch'
 import OrderHistory, { AuditTrail } from './OrderHistory'
 import BrandMark from './BrandMark'
+import ThemeToggle from './ThemeToggle'
 import AccountMenu, { ProfileDialog, userInitials } from './AccountMenu'
 
 const DEMO_LOGINS = [
@@ -25,10 +26,135 @@ const DEMO_LOGINS = [
 const titleFor = (value: string) => value.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
 const roomName = (code: string) => ({ ROOM_1: 'Room 1 · Precell', ROOM_2: 'Room 2 · Sterilization', ROOM_3: 'Room 3 · Postcell' }[code] || code)
 
+type Workspace = 'loads' | 'review' | 'inventory' | 'admin' | 'transactions'
+const emptyRefreshVersions = () => ({ loads: 0, review: 0, inventory: 0, admin: 0, transactions: 0 })
+
 function App() {
   const [user, setUser] = useState<User | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const [profileOpen, setProfileOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [workspace, setWorkspace] = useState<Workspace>('loads')
+  const [visited, setVisited] = useState(() => new Set<Workspace>(['loads']))
+  const [refreshVersions, setRefreshVersions] = useState(emptyRefreshVersions)
+  const [metrics, setMetrics] = useState<Metrics>({ active: 0, awaiting_review: 0, released: 0 })
+  const [orderRequest, setOrderRequest] = useState<OrderRequest | null>(null)
+  const workspaceHeading = useRef<HTMLHeadingElement>(null)
+  const scrollPositions = useRef<Partial<Record<Workspace, number>>>({})
+
+  useLayoutEffect(() => {
+    if (user) {
+      workspaceHeading.current?.focus({ preventScroll: true })
+      window.scrollTo(0, scrollPositions.current[workspace] || 0)
+    }
+  }, [workspace, user?.id])
+
+  useEffect(() => {
+    let cancelled = false
+    api<User>('/api/auth/me').then((current) => { if (!cancelled) setUser(current) })
+      .catch(() => { if (!cancelled) setUser(null) })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [])
+
+  async function refreshMetrics() {
+    const page = await api<{ metrics: Metrics }>('/api/process-orders?limit=1')
+    setMetrics(page.metrics)
+  }
+
+  function navigate(next: Workspace) {
+    if (next === workspace) return
+    scrollPositions.current[workspace] = window.scrollY
+    setVisited((current) => new Set([...current, next]))
+    setWorkspace(next)
+  }
+
+  function refreshWorkspace() {
+    setRefreshVersions((current) => ({ ...current, [workspace]: current[workspace] + 1 }))
+    refreshMetrics().catch((cause) => setError(cause.message))
+  }
+
+  function openOrder(id: string) {
+    setOrderRequest((current) => ({ id, sequence: (current?.sequence || 0) + 1 }))
+    scrollPositions.current.loads = 0
+    navigate('loads')
+  }
+
+  async function signIn(username: string, password: string) {
+    setError(''); setBusy(true)
+    try { setUser(await api<User>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) })) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to sign in') }
+    finally { setBusy(false) }
+  }
+
+  async function signOut() {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await api('/api/auth/logout', { method: 'POST' })
+      setUser(null); setProfileOpen(false); setWorkspace('loads'); setVisited(new Set(['loads']))
+      setRefreshVersions(emptyRefreshVersions()); setOrderRequest(null); setError('')
+      setMetrics({ active: 0, awaiting_review: 0, released: 0 }); scrollPositions.current = {}
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to sign out. Please try again.') }
+    finally { setSigningOut(false) }
+  }
+
+  const workspaceLabel = { loads: 'Load management', review: 'Batch review', inventory: 'Inventory explorer', admin: 'Master Data', transactions: 'Transactions' }[workspace]
+  if (loading) return <div className="boot-screen"><BrandMark /><span>Opening SteriTrack…</span><ThemeToggle /></div>
+  if (!user) return <><LoginScreen onSignIn={signIn} busy={busy} error={error} /><ThemeToggle /></>
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link no-print" href="#workspace-content">Skip to workspace content</a>
+      <aside className="sidebar">
+        <div className="brand-lockup"><BrandMark /><div><strong>SteriTrack</strong><small>MANUFACTURING INTELLIGENCE</small></div></div>
+        <div className="side-label">WORKSPACE</div>
+        <nav aria-label="Workspaces">
+        <button className={`nav-item ${workspace === 'loads' ? 'active' : ''}`} aria-current={workspace === 'loads' ? 'page' : undefined} onClick={() => navigate('loads')}><span className="nav-icon" aria-hidden="true">▦</span>Load management</button>
+        <button className={`nav-item ${workspace === 'review' ? 'active' : ''}`} aria-current={workspace === 'review' ? 'page' : undefined} onClick={() => navigate('review')}><span className="nav-icon" aria-hidden="true">◷</span>Batch review</button>
+        <button className={`nav-item ${workspace === 'transactions' ? 'active' : ''}`} aria-current={workspace === 'transactions' ? 'page' : undefined} onClick={() => navigate('transactions')}><span className="nav-icon" aria-hidden="true">⇄</span>Transactions</button>
+        <button className={`nav-item ${workspace === 'inventory' ? 'active' : ''}`} aria-current={workspace === 'inventory' ? 'page' : undefined} onClick={() => navigate('inventory')}><span className="nav-icon" aria-hidden="true">▤</span>Inventory</button>
+        <button className={`nav-item ${workspace === 'admin' ? 'active' : ''}`} aria-current={workspace === 'admin' ? 'page' : undefined} onClick={() => navigate('admin')}><span className="nav-icon" aria-hidden="true">⚙</span>Master Data</button>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="demo-note"><span className="note-dot" />Demo environment<small>Fictional data · not for production use</small></div>
+          <button className="user-menu" onClick={() => setProfileOpen(true)} aria-label={`View profile for ${user.display_name}`} title="View profile"><span className="avatar">{userInitials(user)}</span><span className="user-name"><strong>{user.display_name}</strong><small>{titleFor(user.role)}</small></span><span className="logout" aria-hidden="true">⋯</span></button>
+        </div>
+      </aside>
+
+      <main className="main-area" id="workspace-content" tabIndex={-1}>
+        <header className="topbar"><div className="breadcrumb">Operations <span>/</span> {workspaceLabel}</div><div className="topbar-right"><span className="environment"><i /> DEMO</span><button className="icon-button" title="Refresh" aria-label="Refresh workspace" onClick={refreshWorkspace}>⟳</button><ThemeToggle compact /><AccountMenu user={user} onProfile={() => setProfileOpen(true)} onSignOut={signOut} signingOut={signingOut} /></div></header>
+        <div className="page-wrap">
+          <section className="page-heading"><div><div className="eyebrow">MANUFACTURING EXECUTION</div><h1 ref={workspaceHeading} tabIndex={-1}>{workspaceLabel}</h1><p>{workspace === 'transactions' ? 'Move, split, merge, and group stock with complete inventory traceability.' : workspace === 'admin' ? 'Browse master records. Administrators can maintain them with a recorded reason.' : workspace === 'inventory' ? 'Explore stock, trace material changes, and inspect LP transaction history.' : workspace === 'loads' ? 'Track process orders, sterilization, and quality release in one view.' : 'Review completed records, track corrections, and approve quality release.'}</p></div><button className="button button-quiet" onClick={refreshWorkspace}>↻ <span>Refresh</span></button></section>
+          {error && <div className="alert alert-error" role="alert"><span>!</span><div><strong>Action needs attention</strong><p role="alert">{error}</p></div><button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
+          <section className="metric-row">
+            <Metric label="ACTIVE PROCESS ORDERS" value={metrics.active} icon="↗" tone="blue" />
+            <Metric label="AWAITING QUALITY REVIEW" value={metrics.awaiting_review} icon="◷" tone="amber" />
+            <Metric label="RELEASED ORDERS" value={metrics.released} icon="✓" tone="green" />
+          </section>
+
+          {visited.has('loads') && <div hidden={workspace !== 'loads'}><OrderWorkspace user={user} workspace="loads" refreshVersion={refreshVersions.loads} orderRequest={orderRequest} onMetrics={setMetrics} openOrder={openOrder} /></div>}
+          {visited.has('review') && <div hidden={workspace !== 'review'}><OrderWorkspace user={user} workspace="review" refreshVersion={refreshVersions.review} onMetrics={setMetrics} openOrder={openOrder} /></div>}
+          {visited.has('inventory') && <div hidden={workspace !== 'inventory'}><InventoryExplorer refreshVersion={refreshVersions.inventory} onOrder={openOrder} /></div>}
+          {visited.has('transactions') && <div hidden={workspace !== 'transactions'}><Transactions active={workspace === 'transactions'} refreshVersion={refreshVersions.transactions} user={user} onChanged={refreshMetrics} /></div>}
+          {visited.has('admin') && <div hidden={workspace !== 'admin'}><AdminData refreshVersion={refreshVersions.admin} canEdit={user.role === 'ADMINISTRATOR'} onChanged={refreshMetrics} onOrder={openOrder} /></div>}
+          <footer className="page-footer"><span>STERITRACK PORTFOLIO DEMONSTRATION</span><span>Fictional workflow · No regulatory claim</span></footer>
+        </div>
+      </main>
+      {profileOpen && <ProfileDialog user={user} onClose={() => setProfileOpen(false)} />}
+    </div>
+  )
+}
+
+type Metrics = { active: number; awaiting_review: number; released: number }
+type OrderRequest = { id: string; sequence: number }
+
+function OrderWorkspace({ user, workspace, refreshVersion, orderRequest, onMetrics, openOrder }: {
+  user: User; workspace: 'loads' | 'review'; refreshVersion: number; orderRequest?: OrderRequest | null;
+  onMetrics: (metrics: Metrics) => void; openOrder: (id: string) => void
+}) {
   const [selected, setSelected] = useState<ProcessOrder | null>(null)
   const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState('')
@@ -38,94 +164,46 @@ function App() {
   const latestLoad = useRef(0)
   const requestedSelection = useRef<string | null>(null)
   const [total, setTotal] = useState(0)
-  const [metrics, setMetrics] = useState({ active: 0, awaiting_review: 0, released: 0 })
   const [orders, setOrders] = useState<ProcessOrder[]>([])
   const [references, setReferences] = useState<ReferenceData | null>(null)
   const [selectedId, setSelectedId] = useState('')
-  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [showReport, setShowReport] = useState(false)
-  const [workspace, setWorkspace] = useState<'loads' | 'review' | 'inventory' | 'admin' | 'transactions'>('loads')
-  const workspaceHeading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { if (user) workspaceHeading.current?.focus() }, [workspace, user?.id])
-
+  const [revision, setRevision] = useState(0)
+  useEffect(() => () => { latestLoad.current += 1 }, [])
   const refresh = useCallback(async (selectId?: string) => {
     const requestId = ++latestLoad.current
     const [nextOrders, nextReferences] = await Promise.all([
-      api<{ items: ProcessOrder[]; total: number; metrics: typeof metrics }>(`/api/process-orders?limit=25&offset=${offset}&q=${encodeURIComponent(search)}&review_status=${statusFilter}&completed_only=${workspace === 'review'}&lifecycle=${lifecycleFilter}&room=${roomFilter}`),
+      api<{ items: ProcessOrder[]; total: number; metrics: Metrics }>(`/api/process-orders?limit=25&offset=${offset}&q=${encodeURIComponent(search)}&review_status=${statusFilter}&completed_only=${workspace === 'review'}&lifecycle=${lifecycleFilter}&room=${roomFilter}`),
       api<ReferenceData>('/api/reference-data'),
     ])
     if (requestId !== latestLoad.current) return
     setOrders(nextOrders.items)
     setTotal(nextOrders.total)
-    setMetrics(nextOrders.metrics)
+    onMetrics(nextOrders.metrics)
     setReferences(nextReferences)
     const explicitSelection = selectId || requestedSelection.current
     requestedSelection.current = null
     setSelectedId((current) => explicitSelection || (nextOrders.items.some((order) => order.id === current) ? current : nextOrders.items[0]?.id || ''))
-  }, [offset, search, statusFilter, workspace, lifecycleFilter, roomFilter])
+  }, [offset, search, statusFilter, workspace, lifecycleFilter, roomFilter, onMetrics])
 
-  useEffect(() => {
-    api<User>('/api/auth/me')
-      .then(async (currentUser) => {
-        setUser(currentUser)
-
-      })
-      .catch(() => setUser(null))
-      .finally(() => setLoading(false))
-  }, [])
-
-  useEffect(() => { if (user) { const timer = setTimeout(() => { refresh().catch((cause) => setError(cause.message)) }, 200); return () => clearTimeout(timer) } }, [refresh, user?.id])
+  useEffect(() => { if (user) { const timer = setTimeout(() => { refresh().catch((cause) => setError(cause.message)) }, 200); return () => clearTimeout(timer) } }, [refresh, refreshVersion, revision, user.id])
 
   useEffect(() => { let cancelled = false; if (!selectedId) { setSelected(null); return }
     setSelected((current) => current?.id === selectedId ? current : null)
     api<ProcessOrder>(`/api/process-orders/${selectedId}`).then((order) => { if (!cancelled) setSelected(order) }).catch((cause) => { if (!cancelled) setError(cause.message) }); return () => { cancelled = true }
   }, [selectedId, orders])
 
-  async function signIn(username: string, password: string) {
-    setError('')
-    setBusy(true)
-    try {
-      const signedIn = await api<User>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) })
-      setUser(signedIn)
-      await refresh()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to sign in')
-    } finally {
-      setBusy(false)
-    }
-  }
 
-  async function signOut() {
-    if (signingOut) return
-    setSigningOut(true)
-    try {
-      await api('/api/auth/logout', { method: 'POST' })
-      latestLoad.current += 1
-      setProfileOpen(false)
-      setUser(null)
-      setOrders([])
-      setReferences(null)
-      setSelectedId('')
-      setSelected(null)
-      setWorkspace('loads')
-      setSearch('')
-      setStatusFilter('')
-      setLifecycleFilter('')
-      setRoomFilter('')
-      setOffset(0)
-      setShowReport(false)
-      setError('')
-      setNotice('')
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to sign out. Please try again.')
-    } finally {
-      setSigningOut(false)
-    }
-  }
-
+  useEffect(() => {
+    if (!orderRequest) return
+    requestedSelection.current = orderRequest.id
+    setSelectedId(orderRequest.id)
+    setSearch(''); setStatusFilter(''); setLifecycleFilter(''); setRoomFilter(''); setOffset(0); setShowReport(false)
+    setRevision((value) => value + 1)
+  }, [orderRequest])
   async function act(action: () => Promise<unknown>, message: string) {
     setError('')
     setNotice('')
@@ -141,55 +219,9 @@ function App() {
     }
   }
 
-  function openOrder(id: string) {
-    requestedSelection.current = id
-    setSelectedId(id)
-    setWorkspace('loads')
-    setSearch('')
-    setStatusFilter('')
-    setLifecycleFilter('')
-    setRoomFilter('')
-    setOffset(0)
-    setShowReport(false)
-  }
-
-  const workspaceLabel = { loads: 'Load management', review: 'Batch review', inventory: 'Inventory explorer', admin: 'Master Data', transactions: 'Transactions' }[workspace]
-
-  if (loading) return <div className="boot-screen"><BrandMark /><span>Opening SteriTrack…</span></div>
-  if (!user) return <LoginScreen onSignIn={signIn} busy={busy} error={error} />
-
-  return (
-    <div className="app-shell">
-      <a className="skip-link no-print" href="#workspace-content">Skip to workspace content</a>
-      <aside className="sidebar">
-        <div className="brand-lockup"><BrandMark /><div><strong>SteriTrack</strong><small>MANUFACTURING INTELLIGENCE</small></div></div>
-        <div className="side-label">WORKSPACE</div>
-        <nav aria-label="Workspaces">
-        <button className={`nav-item ${workspace === 'loads' ? 'active' : ''}`} aria-current={workspace === 'loads' ? 'page' : undefined} onClick={() => { setWorkspace('loads'); setOffset(0); setStatusFilter(''); setShowReport(false) }}><span className="nav-icon" aria-hidden="true">▦</span>Load management</button>
-        <button className={`nav-item ${workspace === 'review' ? 'active' : ''}`} aria-current={workspace === 'review' ? 'page' : undefined} onClick={() => { setWorkspace('review'); setOffset(0); setStatusFilter(''); setLifecycleFilter(''); setRoomFilter('') }}><span className="nav-icon" aria-hidden="true">◷</span>Batch review</button>
-        <button className={`nav-item ${workspace === 'transactions' ? 'active' : ''}`} aria-current={workspace === 'transactions' ? 'page' : undefined} onClick={() => setWorkspace('transactions')}><span className="nav-icon" aria-hidden="true">⇄</span>Transactions</button>
-        <button className={`nav-item ${workspace === 'inventory' ? 'active' : ''}`} aria-current={workspace === 'inventory' ? 'page' : undefined} onClick={() => setWorkspace('inventory')}><span className="nav-icon" aria-hidden="true">▤</span>Inventory</button>
-        <button className={`nav-item ${workspace === 'admin' ? 'active' : ''}`} aria-current={workspace === 'admin' ? 'page' : undefined} onClick={() => setWorkspace('admin')}><span className="nav-icon" aria-hidden="true">⚙</span>Master Data</button>
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="demo-note"><span className="note-dot" />Demo environment<small>Fictional data · not for production use</small></div>
-          <button className="user-menu" onClick={() => setProfileOpen(true)} aria-label={`View profile for ${user.display_name}`} title="View profile"><span className="avatar">{userInitials(user)}</span><span className="user-name"><strong>{user.display_name}</strong><small>{titleFor(user.role)}</small></span><span className="logout" aria-hidden="true">⋯</span></button>
-        </div>
-      </aside>
-
-      <main className="main-area" id="workspace-content" tabIndex={-1}>
-        <header className="topbar"><div className="breadcrumb">Operations <span>/</span> {workspaceLabel}</div><div className="topbar-right"><span className="environment"><i /> DEMO</span><button className="icon-button" title="Refresh" aria-label="Refresh workspace" onClick={() => refresh().catch((cause) => setError(cause.message))}>⟳</button><AccountMenu user={user} onProfile={() => setProfileOpen(true)} onSignOut={signOut} signingOut={signingOut} /></div></header>
-        <div className="page-wrap">
-          <section className="page-heading"><div><div className="eyebrow">MANUFACTURING EXECUTION</div><h1 ref={workspaceHeading} tabIndex={-1}>{workspaceLabel}</h1><p>{workspace === 'transactions' ? 'Move, split, merge, and group stock with complete inventory traceability.' : workspace === 'admin' ? 'Browse master records. Administrators can maintain them with a recorded reason.' : workspace === 'inventory' ? 'Explore stock, trace material changes, and inspect LP transaction history.' : workspace === 'loads' ? 'Track process orders, sterilization, and quality release in one view.' : 'Review completed records, track corrections, and approve quality release.'}</p></div><button className="button button-quiet" onClick={() => refresh().catch((cause) => setError(cause.message))}>↻ <span>Refresh</span></button></section>
+  return <>
           {error && <div className="alert alert-error" role="alert"><span>!</span><div><strong>Action needs attention</strong><p role="alert">{error}</p></div><button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
           {notice && <div className="alert alert-success" role="status"><span>✓</span><div>{notice}</div><button aria-label="Dismiss notification" onClick={() => setNotice('')}>×</button></div>}
-          <section className="metric-row">
-            <Metric label="ACTIVE PROCESS ORDERS" value={metrics.active} icon="↗" tone="blue" />
-            <Metric label="AWAITING QUALITY REVIEW" value={metrics.awaiting_review} icon="◷" tone="amber" />
-            <Metric label="RELEASED ORDERS" value={metrics.released} icon="✓" tone="green" />
-          </section>
-
-          {workspace === 'admin' ? <AdminData canEdit={user.role === 'ADMINISTRATOR'} onChanged={() => refresh()} onOrder={openOrder} /> : workspace === 'transactions' ? <Transactions user={user} onChanged={() => refresh()} /> : workspace === 'inventory' ? <InventoryExplorer onOrder={openOrder} /> : <>
           <div className="review-filters list-controls"><label>Find process order<input value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0) }} placeholder="Search all order numbers" /></label><label>Lifecycle<select value={lifecycleFilter} onChange={(e) => { setLifecycleFilter(e.target.value); setOffset(0) }}><option value="">All order states</option>{(workspace === 'review' ? ['COMPLETED', 'RELEASED'] : ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'RELEASED']).map((state) => <option key={state} value={state}>{titleFor(state)}</option>)}</select></label><label>Room<select value={roomFilter} onChange={(e) => { setRoomFilter(e.target.value); setOffset(0) }}><option value="">All rooms</option>{['ROOM_1','ROOM_2','ROOM_3'].map((room) => <option key={room} value={room}>{roomName(room)}</option>)}</select></label><button className="button button-quiet" onClick={() => { setSearch(''); setLifecycleFilter(''); setRoomFilter(''); setStatusFilter(''); setOffset(0) }}>Clear filters</button>{workspace === 'review' && <label>Quality status<select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setOffset(0) }}><option value="">All statuses</option><option value="PENDING_QA">Pending QA</option><option value="PENDING_PRODUCTION">Pending Production</option><option value="CORRECTION_REQUIRED">Correction required</option><option value="APPROVED">Approved</option></select></label>}<div className="pagination"><span>{total ? offset + 1 : 0}–{Math.min(offset + 25, total)} of {total.toLocaleString()}</span><button className="button button-quiet" disabled={offset === 0 || busy} onClick={() => setOffset(Math.max(0, offset - 25))}>← Previous</button><button className="button button-quiet" disabled={offset + 25 >= total || busy} onClick={() => setOffset(offset + 25)}>Next →</button></div></div>
           {workspace === 'review' ? <BatchReview orders={orders} onOpen={(order) => openOrder(order.id)} /> : <section className="content-grid">
             <div className="panel order-panel">
@@ -212,13 +244,7 @@ function App() {
               {showReport && selected ? <EdhrPanel order={selected} user={user} onClose={() => setShowReport(false)} /> : selected ? <OrderDetail key={selected.id} order={selected} user={user} references={references} busy={busy} onReport={() => setShowReport(true)} act={act} /> : <div className="panel empty-detail">Choose a process order to see its details.</div>}
             </div>
           </section>}
-          </>}
-          <footer className="page-footer"><span>STERITRACK PORTFOLIO DEMONSTRATION</span><span>Fictional workflow · No regulatory claim</span></footer>
-        </div>
-      </main>
-      {profileOpen && <ProfileDialog user={user} onClose={() => setProfileOpen(false)} />}
-    </div>
-  )
+  </>
 }
 
 function LoginScreen({ onSignIn, busy, error }: { onSignIn: (u: string, p: string) => void; busy: boolean; error: string }) {

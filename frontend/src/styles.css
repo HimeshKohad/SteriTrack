@@ -17,6 +17,7 @@
   --amber: #dcb16a; --amber-soft: #292216; --red: #ed8b9d; --red-soft: #2b1720;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; min-width: 20rem; color: var(--text); background: var(--bg); }
 button,input,select,textarea { font: inherit; }
 button { cursor: pointer; }
@@ -230,6 +231,7 @@ input[type=checkbox] { width: 1.0625rem; height: 1.0625rem; accent-color: var(--
 .login-secure,.login-foot { color: var(--subtle); font-size: 0.6875rem; line-height: 1.6; margin-top: 1.5rem; text-align: center; }.login-secure span { margin-left: 0.5rem; }.login-foot span { padding-inline: 0.5rem; }.form-error { padding: 0.875rem; font-size: 0.8125rem; border-radius: 0.3125rem; }
 .boot-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 1.125rem; color: var(--muted); font-size: 0.875rem; }
 .theme-toggle { position: fixed; bottom: 1.375rem; right: 1.5rem; z-index: 30; display: flex; align-items: center; gap: 0.625rem; padding: 0.75rem 1rem; min-height: 2.75rem; color: var(--muted); background: var(--raised); border: 1px solid var(--line); border-radius: 1.5rem; font-size: 0.75rem; }.theme-toggle:hover { border-color: var(--subtle); color: var(--text); }
+.theme-toggle.theme-toggle-header { position: static; width: 2.75rem; height: 2.75rem; min-width: 2.75rem; padding: .6rem; justify-content: center; border-radius: 50%; flex-shrink: 0; }
 /* Report remains printable in light mode. */
 .report-panel { padding: 1.875rem; }.report-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.875rem; }.report-brand { display: flex; align-items: center; gap: 0.875rem; border-bottom: 1px solid var(--line); padding-bottom: 1.5rem; }.report-brand b,.report-brand small { display: block; }.report-brand small { font-size: 0.625rem; color: var(--subtle); margin-top: 0.4375rem; letter-spacing: 1px; }.report-stamp { margin-left: auto; font-size: 0.625rem; border: 1px solid var(--line); color: var(--amber); padding: 0.5rem; }
 .report-title { padding-block: 1.75rem; }.report-title h1 { margin: 0.875rem 0; font-size: 2rem; font-weight: 550; }.report-title p { color: var(--muted); font-size: 0.75rem; line-height: 1.6; }.report-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 0.75rem; }.report-field { border: 1px solid var(--line); padding: 1rem; border-radius: 0.3125rem; }.report-field small,.report-field b { display: block; font-size: 0.75rem; }.report-field small { color: var(--subtle); }.report-field b { margin-top: 0.625rem; font-weight: 500; }
