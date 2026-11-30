@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from './api'
+import type { RefreshReporter } from './workspace'
 import type { User } from './api'
 import ErrorDialog from './ErrorDialog'
 
@@ -33,7 +34,7 @@ function RecordInput({ label, kind, value, onChange, disabled }: { label: string
   return <label>{label}<input aria-required="true" list={listId} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} maxLength={kind === 'LOCATION' ? 50 : 60} autoComplete="off" placeholder={`Enter an existing ${kind === 'LOCATION' ? 'location code' : kind}`} aria-describedby={error ? `${listId}-error` : undefined} /><datalist id={listId}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</datalist>{error && <small id={`${listId}-error`} role="alert">{error}</small>}</label>
 }
 
-export default function Transactions({ user, onChanged, refreshVersion = 0, active = true }: { user: User; onChanged: () => Promise<void>; refreshVersion?: number; active?: boolean }) {
+export default function Transactions({ user, onChanged, refreshVersion = 0, active = true, onRefreshSettled }: { user: User; onChanged: () => Promise<void>; refreshVersion?: number; active?: boolean; onRefreshSettled: RefreshReporter }) {
   const [operation, setOperation] = useState<Operation>('MOVE_LP')
   const [source, setSource] = useState('')
   const [destinationType, setDestinationType] = useState<'LP' | 'MLP'>('LP')
@@ -57,12 +58,12 @@ export default function Transactions({ user, onChanged, refreshVersion = 0, acti
     setLoading(true)
     const timer = setTimeout(() => {
       api<History>(`/api/transactions?q=${encodeURIComponent(search)}&offset=${offset}`)
-        .then((data) => { if (!cancelled) { setHistory(data); setHistoryError('') } })
-        .catch((cause) => { if (!cancelled) setHistoryError(cause.message) })
+        .then((data) => { if (!cancelled) { setHistory(data); setHistoryError(''); onRefreshSettled('transactions', refreshVersion) } })
+        .catch((cause) => { if (!cancelled) { setHistoryError(cause.message); onRefreshSettled('transactions', refreshVersion, cause.message) } })
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [search, offset, revision, refreshVersion])
+  }, [search, offset, revision, refreshVersion, onRefreshSettled])
   function choose(next: Operation) {
     setOperation(next); setSource(''); setDestination(''); setLocation(''); setQuantity(''); setNewLP(''); setReason(''); setResult(null); setError('')
   }

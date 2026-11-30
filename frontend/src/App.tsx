@@ -14,6 +14,7 @@ import OrderHistory, { AuditTrail } from './OrderHistory'
 import BrandMark from './BrandMark'
 import ThemeToggle from './ThemeToggle'
 import AccountMenu, { ProfileDialog, userInitials } from './AccountMenu'
+import type { RefreshReporter, Workspace } from './workspace'
 
 const DEMO_LOGINS = [
   { username: 'admin', password: 'SteriAdmin!2026', role: 'Administrator' },
@@ -26,8 +27,8 @@ const DEMO_LOGINS = [
 const titleFor = (value: string) => value.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
 const roomName = (code: string) => ({ ROOM_1: 'Room 1 · Precell', ROOM_2: 'Room 2 · Sterilization', ROOM_3: 'Room 3 · Postcell' }[code] || code)
 
-type Workspace = 'loads' | 'review' | 'inventory' | 'admin' | 'transactions'
 const emptyRefreshVersions = () => ({ loads: 0, review: 0, inventory: 0, admin: 0, transactions: 0 })
+type RefreshState = { version: number; dataPending: boolean; metricsPending: boolean; error?: string }
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
@@ -39,6 +40,7 @@ function App() {
   const [workspace, setWorkspace] = useState<Workspace>('loads')
   const [visited, setVisited] = useState(() => new Set<Workspace>(['loads']))
   const [refreshVersions, setRefreshVersions] = useState(emptyRefreshVersions)
+  const [refreshStates, setRefreshStates] = useState<Partial<Record<Workspace, RefreshState>>>({})
   const [metrics, setMetrics] = useState<Metrics>({ active: 0, awaiting_review: 0, released: 0 })
   const [orderRequest, setOrderRequest] = useState<OrderRequest | null>(null)
   const workspaceHeading = useRef<HTMLHeadingElement>(null)
@@ -59,10 +61,21 @@ function App() {
     return () => { cancelled = true }
   }, [])
 
+  const sessionGeneration = useRef(0)
   async function refreshMetrics() {
+    const generation = sessionGeneration.current
     const page = await api<{ metrics: Metrics }>('/api/process-orders?limit=1')
-    setMetrics(page.metrics)
+    if (generation === sessionGeneration.current) setMetrics(page.metrics)
   }
+
+  const settleRefresh = useCallback((target: Workspace, version: number, part: 'data' | 'metrics', failure?: string) => {
+    setRefreshStates((current) => {
+      const status = current[target]
+      if (!status || status.version !== version || !status[part === 'data' ? 'dataPending' : 'metricsPending']) return current
+      return { ...current, [target]: { ...status, [part === 'data' ? 'dataPending' : 'metricsPending']: false, error: status.error || failure } }
+    })
+  }, [])
+  const reportRefresh: RefreshReporter = useCallback((target, version, failure) => settleRefresh(target, version, 'data', failure), [settleRefresh])
 
   function navigate(next: Workspace) {
     if (next === workspace) return
@@ -72,8 +85,20 @@ function App() {
   }
 
   function refreshWorkspace() {
-    setRefreshVersions((current) => ({ ...current, [workspace]: current[workspace] + 1 }))
-    refreshMetrics().catch((cause) => setError(cause.message))
+    const target = workspace
+    const version = refreshVersions[target] + 1
+    const generation = sessionGeneration.current
+    if (target === 'loads') setOrderRequest(null)
+    setError('')
+    scrollPositions.current[target] = 0
+    window.scrollTo(0, 0)
+    setRefreshStates((current) => ({ ...current, [target]: { version, dataPending: true, metricsPending: true } }))
+    setRefreshVersions((current) => ({ ...current, [target]: version }))
+    refreshMetrics().then(() => {
+      if (generation === sessionGeneration.current) settleRefresh(target, version, 'metrics')
+    }).catch((cause) => {
+      if (generation === sessionGeneration.current) settleRefresh(target, version, 'metrics', cause.message)
+    })
   }
 
   function openOrder(id: string) {
@@ -94,14 +119,18 @@ function App() {
     setSigningOut(true)
     try {
       await api('/api/auth/logout', { method: 'POST' })
+      sessionGeneration.current += 1
       setUser(null); setProfileOpen(false); setWorkspace('loads'); setVisited(new Set(['loads']))
       setRefreshVersions(emptyRefreshVersions()); setOrderRequest(null); setError('')
+      setRefreshStates({})
       setMetrics({ active: 0, awaiting_review: 0, released: 0 }); scrollPositions.current = {}
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to sign out. Please try again.') }
     finally { setSigningOut(false) }
   }
 
   const workspaceLabel = { loads: 'Load management', review: 'Batch review', inventory: 'Inventory explorer', admin: 'Master Data', transactions: 'Transactions' }[workspace]
+  const refreshState = refreshStates[workspace]
+  const refreshing = !!refreshState && (refreshState.dataPending || refreshState.metricsPending)
   if (loading) return <div className="boot-screen"><BrandMark /><span>Opening SteriTrack…</span><ThemeToggle /></div>
   if (!user) return <><LoginScreen onSignIn={signIn} busy={busy} error={error} /><ThemeToggle /></>
 
@@ -125,21 +154,24 @@ function App() {
       </aside>
 
       <main className="main-area" id="workspace-content" tabIndex={-1}>
-        <header className="topbar"><div className="breadcrumb">Operations <span>/</span> {workspaceLabel}</div><div className="topbar-right"><span className="environment"><i /> DEMO</span><button className="icon-button" title="Refresh" aria-label="Refresh workspace" onClick={refreshWorkspace}>⟳</button><ThemeToggle compact /><AccountMenu user={user} onProfile={() => setProfileOpen(true)} onSignOut={signOut} signingOut={signingOut} /></div></header>
+        <header className="topbar"><div className="breadcrumb">Operations <span>/</span> {workspaceLabel}</div><div className="topbar-right"><span className="environment"><i /> DEMO</span><ThemeToggle compact /><AccountMenu user={user} onProfile={() => setProfileOpen(true)} onSignOut={signOut} signingOut={signingOut} /></div></header>
         <div className="page-wrap">
-          <section className="page-heading"><div><div className="eyebrow">MANUFACTURING EXECUTION</div><h1 ref={workspaceHeading} tabIndex={-1}>{workspaceLabel}</h1><p>{workspace === 'transactions' ? 'Move, split, merge, and group stock with complete inventory traceability.' : workspace === 'admin' ? 'Browse master records. Administrators can maintain them with a recorded reason.' : workspace === 'inventory' ? 'Explore stock, trace material changes, and inspect LP transaction history.' : workspace === 'loads' ? 'Track process orders, sterilization, and quality release in one view.' : 'Review completed records, track corrections, and approve quality release.'}</p></div><button className="button button-quiet" onClick={refreshWorkspace}>↻ <span>Refresh</span></button></section>
+          <section className="page-heading"><div><div className="eyebrow">MANUFACTURING EXECUTION</div><h1 ref={workspaceHeading} tabIndex={-1}>{workspaceLabel}</h1><p>{workspace === 'transactions' ? 'Move, split, merge, and group stock with complete inventory traceability.' : workspace === 'admin' ? 'Browse master records. Administrators can maintain them with a recorded reason.' : workspace === 'inventory' ? 'Explore stock, trace material changes, and inspect LP transaction history.' : workspace === 'loads' ? 'Track process orders, sterilization, and quality release in one view.' : 'Review completed records, track corrections, and approve quality release.'}</p></div><button className="button button-quiet" onClick={refreshWorkspace} disabled={refreshing} aria-busy={refreshing}><span aria-hidden="true">↻</span><span>{refreshing ? 'Refreshing…' : 'Refresh'}</span></button></section>
           {error && <div className="alert alert-error" role="alert"><span>!</span><div><strong>Action needs attention</strong><p role="alert">{error}</p></div><button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
+          {refreshState && <div className={`alert ${refreshState.error ? 'alert-error' : refreshing ? 'refresh-progress' : 'alert-success'}`} role={refreshState.error ? 'alert' : 'status'}>
+            {refreshState.error ? `Refresh could not finish: ${refreshState.error}` : refreshing ? `Refreshing ${workspaceLabel.toLowerCase()}…` : `${workspaceLabel} refreshed. Filters and unfinished inputs have been cleared.`}
+          </div>}
           <section className="metric-row">
             <Metric label="ACTIVE PROCESS ORDERS" value={metrics.active} icon="↗" tone="blue" />
             <Metric label="AWAITING QUALITY REVIEW" value={metrics.awaiting_review} icon="◷" tone="amber" />
             <Metric label="RELEASED ORDERS" value={metrics.released} icon="✓" tone="green" />
           </section>
 
-          {visited.has('loads') && <div hidden={workspace !== 'loads'}><OrderWorkspace user={user} workspace="loads" refreshVersion={refreshVersions.loads} orderRequest={orderRequest} onMetrics={setMetrics} openOrder={openOrder} /></div>}
-          {visited.has('review') && <div hidden={workspace !== 'review'}><OrderWorkspace user={user} workspace="review" refreshVersion={refreshVersions.review} onMetrics={setMetrics} openOrder={openOrder} /></div>}
-          {visited.has('inventory') && <div hidden={workspace !== 'inventory'}><InventoryExplorer refreshVersion={refreshVersions.inventory} onOrder={openOrder} /></div>}
-          {visited.has('transactions') && <div hidden={workspace !== 'transactions'}><Transactions active={workspace === 'transactions'} refreshVersion={refreshVersions.transactions} user={user} onChanged={refreshMetrics} /></div>}
-          {visited.has('admin') && <div hidden={workspace !== 'admin'}><AdminData refreshVersion={refreshVersions.admin} canEdit={user.role === 'ADMINISTRATOR'} onChanged={refreshMetrics} onOrder={openOrder} /></div>}
+          {visited.has('loads') && <div hidden={workspace !== 'loads'}><OrderWorkspace key={refreshVersions.loads} onRefreshSettled={reportRefresh} user={user} workspace="loads" refreshVersion={refreshVersions.loads} orderRequest={orderRequest} onMetrics={setMetrics} openOrder={openOrder} /></div>}
+          {visited.has('review') && <div hidden={workspace !== 'review'}><OrderWorkspace key={refreshVersions.review} onRefreshSettled={reportRefresh} user={user} workspace="review" refreshVersion={refreshVersions.review} onMetrics={setMetrics} openOrder={openOrder} /></div>}
+          {visited.has('inventory') && <div hidden={workspace !== 'inventory'}><InventoryExplorer key={refreshVersions.inventory} onRefreshSettled={reportRefresh} refreshVersion={refreshVersions.inventory} onOrder={openOrder} /></div>}
+          {visited.has('transactions') && <div hidden={workspace !== 'transactions'}><Transactions key={refreshVersions.transactions} onRefreshSettled={reportRefresh} active={workspace === 'transactions'} refreshVersion={refreshVersions.transactions} user={user} onChanged={refreshMetrics} /></div>}
+          {visited.has('admin') && <div hidden={workspace !== 'admin'}><AdminData key={refreshVersions.admin} onRefreshSettled={reportRefresh} refreshVersion={refreshVersions.admin} canEdit={user.role === 'ADMINISTRATOR'} onChanged={refreshMetrics} onOrder={openOrder} /></div>}
           <footer className="page-footer"><span>STERITRACK PORTFOLIO DEMONSTRATION</span><span>Fictional workflow · No regulatory claim</span></footer>
         </div>
       </main>
@@ -151,9 +183,9 @@ function App() {
 type Metrics = { active: number; awaiting_review: number; released: number }
 type OrderRequest = { id: string; sequence: number }
 
-function OrderWorkspace({ user, workspace, refreshVersion, orderRequest, onMetrics, openOrder }: {
+function OrderWorkspace({ user, workspace, refreshVersion, orderRequest, onMetrics, openOrder, onRefreshSettled }: {
   user: User; workspace: 'loads' | 'review'; refreshVersion: number; orderRequest?: OrderRequest | null;
-  onMetrics: (metrics: Metrics) => void; openOrder: (id: string) => void
+  onMetrics: (metrics: Metrics) => void; openOrder: (id: string) => void; onRefreshSettled: RefreshReporter
 }) {
   const [selected, setSelected] = useState<ProcessOrder | null>(null)
   const [offset, setOffset] = useState(0)
@@ -189,7 +221,14 @@ function OrderWorkspace({ user, workspace, refreshVersion, orderRequest, onMetri
     setSelectedId((current) => explicitSelection || (nextOrders.items.some((order) => order.id === current) ? current : nextOrders.items[0]?.id || ''))
   }, [offset, search, statusFilter, workspace, lifecycleFilter, roomFilter, onMetrics])
 
-  useEffect(() => { if (user) { const timer = setTimeout(() => { refresh().catch((cause) => setError(cause.message)) }, 200); return () => clearTimeout(timer) } }, [refresh, refreshVersion, revision, user.id])
+  useEffect(() => {
+    let cancelled = false
+    const timer = setTimeout(() => {
+      refresh().then(() => { if (!cancelled) onRefreshSettled(workspace, refreshVersion) })
+        .catch((cause) => { if (!cancelled) { setError(cause.message); onRefreshSettled(workspace, refreshVersion, cause.message) } })
+    }, 200)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [refresh, refreshVersion, revision, user.id, workspace, onRefreshSettled])
 
   useEffect(() => { let cancelled = false; if (!selectedId) { setSelected(null); return }
     setSelected((current) => current?.id === selectedId ? current : null)

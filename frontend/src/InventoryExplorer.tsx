@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import type { RefreshReporter } from './workspace'
 
 type Stock = { id: string; lp_number: string; material_code: string; material_description: string; batch: string; quantity: string; unit: string; location_code: string; location_name: string; status: string; expiry_date: string | null; parent_mlp?: string | null }
 type LedgerLine = { id: string; type: string; actor: string; at: string; reason: string; before_status: string; after_status: string; before_location: string; after_location: string; before_material: string; after_material: string; before_quantity: string; after_quantity: string }
@@ -7,7 +8,7 @@ type StockDetail = Stock & { ledger: LedgerLine[]; orders: { id: string; order_n
 type StockPage = { items: Stock[]; total: number; quantities: { unit: string; quantity: string }[] }
 const label = (value: string) => value.replaceAll('_', ' ').toLowerCase()
 
-export default function InventoryExplorer({ onOrder, refreshVersion = 0 }: { onOrder: (id: string) => void; refreshVersion?: number }) {
+export default function InventoryExplorer({ onOrder, refreshVersion = 0, onRefreshSettled }: { onOrder: (id: string) => void; refreshVersion?: number; onRefreshSettled: RefreshReporter }) {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [offset, setOffset] = useState(0)
@@ -16,19 +17,18 @@ export default function InventoryExplorer({ onOrder, refreshVersion = 0 }: { onO
   const [detail, setDetail] = useState<StockDetail | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [revision, setRevision] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     const timer = setTimeout(() => {
       api<StockPage>(`/api/inventory?q=${encodeURIComponent(search)}&stock_status=${status}&offset=${offset}&limit=25`)
-        .then((data) => { if (!cancelled) { setPage(data); setError('') } })
-        .catch((cause) => { if (!cancelled) setError(cause.message) })
+        .then((data) => { if (!cancelled) { setPage(data); setError(''); onRefreshSettled('inventory', refreshVersion) } })
+        .catch((cause) => { if (!cancelled) { setError(cause.message); onRefreshSettled('inventory', refreshVersion, cause.message) } })
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [search, status, offset, revision, refreshVersion])
+  }, [search, status, offset, refreshVersion, onRefreshSettled])
 
   useEffect(() => {
     let cancelled = false
@@ -37,10 +37,10 @@ export default function InventoryExplorer({ onOrder, refreshVersion = 0 }: { onO
       .then((data) => { if (!cancelled) setDetail(data) })
       .catch((cause) => { if (!cancelled) setError(cause.message) })
     return () => { cancelled = true }
-  }, [selectedId, revision, refreshVersion])
+  }, [selectedId, refreshVersion])
 
   return <section className="inventory-workspace">
-    <div className="review-filters list-controls"><label>Find inventory<input value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder="LP, material, batch, or location" /></label><label>Stock status<select value={status} onChange={(event) => { setStatus(event.target.value); setOffset(0) }}><option value="">All statuses</option><option value="AVAILABLE">Available</option><option value="IN_PROCESS">In process</option><option value="QUALITY_HOLD">Quality hold</option><option value="DEPLETED">Depleted</option></select></label><button className="button button-outline" onClick={() => setRevision((value) => value + 1)}>Refresh inventory</button></div>
+    <div className="review-filters list-controls"><label>Find inventory<input value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder="LP, material, batch, or location" /></label><label>Stock status<select value={status} onChange={(event) => { setStatus(event.target.value); setOffset(0) }}><option value="">All statuses</option><option value="AVAILABLE">Available</option><option value="IN_PROCESS">In process</option><option value="QUALITY_HOLD">Quality hold</option><option value="DEPLETED">Depleted</option></select></label></div>
     {error && <div className="alert alert-error" role="alert">{error}</div>}
     <div className="inventory-summary" role="status" aria-atomic="true"><span>{page.total.toLocaleString()} matching LPs</span>{page.quantities.map((item) => <span key={item.unit}>{Number(item.quantity).toLocaleString()} {item.unit} across all matches</span>)}</div>
     <div className="panel inventory-table" aria-busy={loading}><table aria-label="Inventory license plates"><thead><tr><th>License plate</th><th>Material / batch</th><th>Location</th><th>Quantity</th><th>Stock status</th></tr></thead><tbody>{page.items.map((stock) => <tr key={stock.id} className={selectedId === stock.id ? 'selected-stock' : ''}><td><button className="text-button" onClick={() => setSelectedId(stock.id)}>{stock.lp_number}</button></td><td><strong>{stock.material_code}</strong><small>{stock.batch}</small></td><td><strong>{stock.location_code}</strong><small>{stock.location_name}</small></td><td>{Number(stock.quantity).toLocaleString()} {stock.unit}</td><td><span className={`status-pill ${stock.status === 'AVAILABLE' ? 'green' : stock.status === 'QUALITY_HOLD' ? 'amber' : 'blue'}`}>{label(stock.status)}</span></td></tr>)}</tbody></table>{!page.items.length && <div className="empty-state">{loading ? 'Loading inventory…' : 'No inventory matches these filters.'}</div>}</div>

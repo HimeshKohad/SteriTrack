@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from './api'
+import type { RefreshReporter } from './workspace'
 
 type Row = { id: string; active: boolean; version?: number; [key: string]: string | number | boolean | null | undefined }
 type Field = { key: string; label: string; type?: string; lookup?: string; options?: string[] }
@@ -32,7 +33,7 @@ function Lookup({ field, value, onChange }: { field: Field; value: string; onCha
   return <><input list={id} value={value} onChange={(event) => onChange(event.target.value)} required autoComplete="off" placeholder="Type to search existing records" /><datalist id={id}>{rows.map((row) => <option key={row.id} value={String(row.code || row.lot_code)}>{String(row.description || row.name || '')}</option>)}</datalist></>
 }
 
-export default function AdminData({ onChanged, onOrder, canEdit, refreshVersion = 0 }: { canEdit: boolean; onChanged: () => Promise<void>; onOrder: (id: string) => void; refreshVersion?: number }) {
+export default function AdminData({ onChanged, onOrder, canEdit, refreshVersion = 0, onRefreshSettled }: { canEdit: boolean; onChanged: () => Promise<void>; onOrder: (id: string) => void; refreshVersion?: number; onRefreshSettled: RefreshReporter }) {
   const [resource, setResource] = useState('materials')
   const [search, setSearch] = useState('')
   const [archived, setArchived] = useState(false)
@@ -57,11 +58,11 @@ export default function AdminData({ onChanged, onOrder, canEdit, refreshVersion 
     setLoading(true)
     const timer = setTimeout(() => {
       api<{ items: Row[]; total: number }>(`/api/admin/${resource}?q=${encodeURIComponent(search)}&offset=${offset}&include_archived=${archived}`)
-        .then((data) => { if (!cancelled) { setPage(data); setError('') } }).catch((cause) => { if (!cancelled) setError(cause.message) })
+        .then((data) => { if (!cancelled) { setPage(data); setError(''); onRefreshSettled('admin', refreshVersion) } }).catch((cause) => { if (!cancelled) { setError(cause.message); onRefreshSettled('admin', refreshVersion, cause.message) } })
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [resource, search, offset, archived, revision, refreshVersion])
+  }, [resource, search, offset, archived, revision, refreshVersion, onRefreshSettled])
   return <section className="admin-workspace">
     <nav className="admin-tabs" aria-label="Master data resources">{Object.entries(RESOURCES).map(([key, item]) => <button aria-pressed={resource === key} className={`button ${resource === key ? 'button-primary' : 'button-quiet'}`} key={key} onClick={() => { setResource(key); setHistoryId(''); setOffset(0); setSearch(''); setNotice(''); setError(''); setEdit(null) }}>{item.label}</button>)}</nav>
     <div className="review-filters list-controls"><label>Search {config.label.toLowerCase()}<input value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder="Search identifiers or descriptions" /></label><label className="admin-checkbox"><input type="checkbox" checked={archived} onChange={(event) => { setArchived(event.target.checked); setOffset(0) }} />Include archived records</label>{canEdit && <button className="button button-primary" onClick={() => setEdit({ action: 'create' })}>＋ Add record</button>}</div>
