@@ -4,6 +4,7 @@ import { api } from './api'
 import type { LP, ProcessOrder, ReferenceData, User } from './api'
 import ProcessMap from './ProcessMap'
 import type { GroupTransfer } from './ProcessMap'
+import ActionError from './ActionError'
 import ApprovalProgress from './ApprovalProgress'
 import { CheckIcon, useMotion } from './Motion'
 import BatchReview from './BatchReview'
@@ -160,7 +161,7 @@ function App() {
         <header className="topbar"><div className="breadcrumb">Operations <span>/</span> {workspaceLabel}</div><div className="topbar-right"><span className="environment"><i /> DEMO</span><ThemeToggle compact /><AccountMenu user={user} onProfile={() => setProfileOpen(true)} onSignOut={signOut} signingOut={signingOut} /></div></header>
         <div className="page-wrap">
           <section className="page-heading"><div><div className="eyebrow">MANUFACTURING EXECUTION</div><h1 ref={workspaceHeading} tabIndex={-1}>{workspaceLabel}</h1><p>{workspace === 'transactions' ? 'Move, split, merge, and group stock with complete inventory traceability.' : workspace === 'admin' ? 'Browse master records. Administrators can maintain them with a recorded reason.' : workspace === 'inventory' ? 'Explore stock, trace material changes, and inspect LP transaction history.' : workspace === 'loads' ? 'Track process orders, sterilization, and quality release in one view.' : 'Review completed records, track corrections, and approve quality release.'}</p></div><button className="button button-quiet" onClick={refreshWorkspace} disabled={refreshing} aria-busy={refreshing}><span aria-hidden="true">↻</span><span>{refreshing ? 'Refreshing…' : 'Refresh'}</span></button></section>
-          {error && <div className="alert alert-error" role="alert"><span>!</span><div><strong>Action needs attention</strong><p role="alert">{error}</p></div><button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
+          {error && <ActionError message={error} onDismiss={() => setError('')} />}
           {refreshState && <div className={`alert ${refreshState.error ? 'alert-error' : refreshing ? 'refresh-progress' : 'alert-success'}`} role={refreshState.error ? 'alert' : 'status'}>
             {refreshState.error ? `Refresh could not finish: ${refreshState.error}` : refreshing ? `Refreshing ${workspaceLabel.toLowerCase()}…` : `${workspaceLabel} refreshed. Filters and unfinished inputs have been cleared.`}
           </div>}
@@ -262,7 +263,7 @@ function OrderWorkspace({ user, workspace, refreshVersion, orderRequest, onMetri
   }
 
   return <>
-          {error && <div className="alert alert-error" role="alert"><span>!</span><div><strong>Action needs attention</strong><p role="alert">{error}</p></div><button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
+          {error && <ActionError message={error} onDismiss={() => setError('')} />}
           {notice && <div className="alert alert-success" role="status"><CheckIcon /><div>{notice}</div><button aria-label="Dismiss notification" onClick={() => setNotice('')}>×</button></div>}
           <div className="review-filters list-controls"><label>Find process order<input value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0) }} placeholder="Search all order numbers" /></label><label>Lifecycle<select value={lifecycleFilter} onChange={(e) => { setLifecycleFilter(e.target.value); setOffset(0) }}><option value="">All order states</option>{(workspace === 'review' ? ['COMPLETED', 'RELEASED'] : ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'RELEASED']).map((state) => <option key={state} value={state}>{titleFor(state)}</option>)}</select></label><label>Room<select value={roomFilter} onChange={(e) => { setRoomFilter(e.target.value); setOffset(0) }}><option value="">All rooms</option>{['ROOM_1','ROOM_2','ROOM_3'].map((room) => <option key={room} value={room}>{roomName(room)}</option>)}</select></label><button className="button button-quiet" onClick={() => { setSearch(''); setLifecycleFilter(''); setRoomFilter(''); setStatusFilter(''); setOffset(0) }}>Clear filters</button>{workspace === 'review' && <label>Quality status<select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setOffset(0) }}><option value="">All statuses</option><option value="PENDING_QA">Pending QA</option><option value="PENDING_PRODUCTION">Pending Production</option><option value="CORRECTION_REQUIRED">Correction required</option><option value="APPROVED">Approved</option></select></label>}<div className="pagination"><span>{total ? offset + 1 : 0}–{Math.min(offset + 25, total)} of {total.toLocaleString()}</span><button className="button button-quiet" disabled={offset === 0 || busy} onClick={() => setOffset(Math.max(0, offset - 25))}>← Previous</button><button className="button button-quiet" disabled={offset + 25 >= total || busy} onClick={() => setOffset(offset + 25)}>Next →</button></div></div>
           {workspace === 'review' ? <BatchReview orders={orders} onOpen={(order) => openOrder(order.id)} /> : <section className="content-grid">
@@ -346,7 +347,25 @@ function EditAssignments({ order, references, busy, act }: { order: ProcessOrder
   const visiblePOs = options.production_orders.filter((item) => poIds.includes(item.id) || matches.production_orders.some((match) => match.id === item.id))
   const visibleLPs = options.lps.filter((item) => lpIds.includes(item.id) || matches.lps.some((match) => match.id === item.id))
 
-  return <div className="detail-section assignment-editor"><div className="section-title"><div><h3>Assigned order links</h3><p>LP links are not reserved until start; overlap is checked at start.</p></div></div><ReferenceSearch onResults={receiveResults} /><div className="edit-link-grid"><div className="selection-group"><span className="compact-label">PRODUCTION ORDERS</span>{visiblePOs.map((po) => <label className="check-row" key={po.id}><input type="checkbox" checked={poIds.includes(po.id)} onChange={() => toggle(po.id, poIds, setPoIds)} /><span>{po.order_number}</span><small>{titleFor(po.status)}</small></label>)}</div><div className="selection-group"><span className="compact-label">LICENSE PLATES</span>{visibleLPs.map((lp) => <label className="check-row" key={lp.id}><input type="checkbox" checked={lpIds.includes(lp.id)} onChange={() => toggle(lp.id, lpIds, setLpIds)} /><span>{lp.lp_number}</span><small>{lp.material} · {lp.location}</small></label>)}</div></div><button className="button button-outline" disabled={busy || !poIds.length || !lpIds.length} onClick={() => act(() => api(`/api/process-orders/${order.id}/links`, { method: 'PUT', body: JSON.stringify({ production_order_ids: poIds, lp_ids: lpIds }) }), 'Order links updated.')}>Save order links</button></div>
+  return <div className="detail-section assignment-editor">
+    <div className="section-title"><div><h3>Assigned order links</h3><p>LP links are not reserved until start; overlap is checked at start.</p></div></div>
+    <ReferenceSearch onResults={receiveResults} />
+    <div className="edit-link-grid">
+      <div className="assignment-column">
+        <h4>PRODUCTION ORDERS</h4>
+        <div className="assignment-options" role="group" aria-label="Production order assignments" tabIndex={0}>
+          {visiblePOs.map((po) => <label className="check-row" key={po.id}><input type="checkbox" checked={poIds.includes(po.id)} onChange={() => toggle(po.id, poIds, setPoIds)} /><span>{po.order_number}</span><small>{titleFor(po.status)}</small></label>)}
+        </div>
+      </div>
+      <div className="assignment-column">
+        <h4>LICENSE PLATES</h4>
+        <div className="assignment-options" role="group" aria-label="License plate assignments" tabIndex={0}>
+          {visibleLPs.map((lp) => <label className="check-row" key={lp.id}><input type="checkbox" checked={lpIds.includes(lp.id)} onChange={() => toggle(lp.id, lpIds, setLpIds)} /><span>{lp.lp_number}</span><small>{lp.material} · {lp.location}</small></label>)}
+        </div>
+      </div>
+    </div>
+    <button className="button button-primary" disabled={busy || !poIds.length || !lpIds.length} onClick={() => act(() => api(`/api/process-orders/${order.id}/links`, { method: 'PUT', body: JSON.stringify({ production_order_ids: poIds, lp_ids: lpIds }) }), 'Order links updated.')}>Save order links</button>
+  </div>
 }
 
 function OrderDetail({ order, user, references, busy, onReport, act }: { order: ProcessOrder; user: User; references: ReferenceData | null; busy: boolean; onReport: () => void; act: (action: () => Promise<unknown>, message: string) => void }) {
@@ -385,13 +404,13 @@ function OrderDetail({ order, user, references, busy, onReport, act }: { order: 
     {['COMPLETED', 'RELEASED'].includes(order.status) && <div className="approval-section"><ApprovalProgress order={order} /></div>}
     <div className="detail-section"><div className="section-title"><div><h3>Order contents</h3><p>Associations freeze when the order starts.</p></div><span className="count-tag">{order.lps.length} LPs</span></div><div className="summary-strip"><span>Production orders</span><strong>{order.production_orders.map((po) => po.order_number).join(' · ') || '—'}</strong><span>Total quantity</span><strong>{order.lps.reduce((sum, lp) => sum + Number(lp.quantity), 0).toLocaleString()} EA</strong></div><div className="lp-table"><div className="lp-table-head"><span>LICENSE PLATE</span><span>MATERIAL / BATCH</span><span>QTY</span><span>STATUS</span></div>{order.lps.map((lp: LP) => <div className="lp-row" key={lp.id}><div><b>{lp.lp_number}</b><small>{lp.location_code.replace('_', ' ')}</small></div><div><b>{lp.material_code}</b><small>{lp.batch}</small></div><span>{Number(lp.quantity).toLocaleString()} {lp.unit}</span><StatusPill value={lp.status} /></div>)}</div></div>
 
-    {order.status === 'ASSIGNED' && ['ADMINISTRATOR', 'PRODUCTION_OPERATOR'].includes(user.role) && references && <EditAssignments order={order} references={references} busy={busy} act={act} />}
 
     <div className="detail-section"><div className="section-title"><div><h3>Process flow</h3><p>Each transition moves every linked LP together.</p></div></div><div className="room-route">{['ROOM_1', 'ROOM_2', 'ROOM_3'].map((room, index) => <div key={room} className={`room-node ${order.room_code === room ? 'active' : index < ['ROOM_1', 'ROOM_2', 'ROOM_3'].indexOf(order.room_code) ? 'visited' : ''}`}><div className="room-marker">{index < ['ROOM_1', 'ROOM_2', 'ROOM_3'].indexOf(order.room_code) ? '✓' : `0${index + 1}`}</div><div><b>{roomName(room)}</b><small>{index === 1 ? `Cycle ${titleFor(order.cycle_status)}` : index === 2 ? 'Final inspection' : 'Pre-process'}</small></div>{index < 2 && <div className="room-connector" />}</div>)}</div>
       {correction && order.rejection_reason && <div className="alert alert-error" role="alert"><div><strong>Correction requested · review revision {order.review_revision}</strong><p>{order.rejection_reason}</p></div></div>}
       <ActionArea order={order} busy={busy || travelling} correction={correction} canOperate={canOperate} canQa={canQa} canProduction={canProduction} pendingCycleDisposition={pendingCycleDisposition} lastCycle={lastCycle} formAlreadySubmitted={formAlreadySubmitted} cycleNote={cycleNote} setCycleNote={setCycleNote} reviewNote={reviewNote} setReviewNote={setReviewNote} action={action} />
     </div>
 
+    {order.status === 'ASSIGNED' && ['ADMINISTRATOR', 'PRODUCTION_OPERATOR'].includes(user.role) && references && <EditAssignments order={order} references={references} busy={busy} act={act} />}
     <div className="detail-section"><div className="section-title"><div><h3>Traceability</h3><p>Cycle attempts and controlled material transformations.</p></div></div>{order.cycle_attempts.length ? <div className="history-list">{order.cycle_attempts.map((cycle) => <div className="history-row" key={cycle.attempt}><span className={`history-icon ${cycle.outcome.toLowerCase()}`}>{cycle.outcome === 'PASS' ? '✓' : '!'}</span><div><b>Cycle attempt {cycle.attempt} · {cycle.outcome}</b><small>{cycle.disposition ? `QA disposition: ${cycle.disposition.comments}` : cycle.outcome === 'FAIL' ? 'Awaiting QA Supervisor disposition' : 'Simulated cycle result'}</small></div><time>{cycle.occurred_at ? new Date(cycle.occurred_at).toLocaleString() : ''}</time></div>)}</div> : <div className="inline-empty">No sterilization attempt recorded yet.</div>}{order.transformations.length > 0 && <div className="transform-banner"><span>⇄</span><div><b>Controlled material transformation</b>{order.transformations.map((item) => <small key={item.lp_id}>{item.lp_number || order.lps.find((lp) => lp.id === item.lp_id)?.lp_number || item.lp_id}: {item.from_material} → {item.to_material} · Batch {item.batch} · {Number(item.quantity).toLocaleString()} EA</small>)}</div></div>}</div>
     <OrderHistory orderId={order.id} version={order.version} />
     <div className="detail-bottom"><div><span className="quality-dot" /><strong>Quality status</strong><span>{titleFor(order.review_status)}</span></div><div className="bottom-actions"><button className="text-button" onClick={onReport}>Open eDHR record ↗</button></div></div>

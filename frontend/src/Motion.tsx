@@ -24,11 +24,11 @@ export function useMotion() {
   return motion
 }
 
-export function useMotionProgress(event: string | number | null, duration: number) {
+export function useMotionProgress(event: string | number | null, duration: number, ready = true) {
   const { enabled } = useMotion()
   const [frame, setFrame] = useState<{ event: typeof event; value: number }>({ event: null, value: 1 })
   useEffect(() => {
-    if (event === null || !enabled) return
+    if (event === null || !enabled || !ready) return
     let request = 0
     let started: number | undefined
     const step = (now: number) => {
@@ -39,8 +39,8 @@ export function useMotionProgress(event: string | number | null, duration: numbe
     }
     request = requestAnimationFrame(step)
     return () => cancelAnimationFrame(request)
-  }, [event, duration, enabled])
-  return !enabled || event === null ? 1 : frame.event === event ? frame.value : 0
+  }, [event, duration, enabled, ready])
+  return !enabled || event === null ? 1 : !ready ? 0 : frame.event === event ? frame.value : 0
 }
 
 export function CheckIcon() {

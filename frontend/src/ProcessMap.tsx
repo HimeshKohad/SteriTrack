@@ -1,20 +1,32 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ProcessOrder } from './api'
 import ClosedTruck from './ClosedTruck'
-import { useMotionProgress } from './Motion'
+import { useMotion, useMotionProgress } from './Motion'
+import { scrollToSection } from './scrollToSection'
 
 export type GroupTransfer = { sequence: number; from: number; to: number }
 
 export default function ProcessMap({ order, transfer, onArrived }: { order: ProcessOrder; transfer: GroupTransfer | null; onArrived: () => void }) {
   const rooms = ['ROOM_1', 'ROOM_2', 'ROOM_3']
   const current = rooms.indexOf(order.room_code)
-  const progress = useMotionProgress(transfer?.sequence ?? null, 3200)
+  const map = useRef<HTMLElement>(null)
+  const [readySequence, setReadySequence] = useState<number | null>(null)
+  const { enabled } = useMotion()
+  useLayoutEffect(() => {
+    if (!transfer || !map.current) return
+    const controller = new AbortController()
+    void scrollToSection(map.current, enabled, controller.signal).then(() => {
+      if (!controller.signal.aborted) setReadySequence(transfer.sequence)
+    })
+    return () => controller.abort()
+  }, [transfer?.sequence, enabled])
+  const progress = useMotionProgress(transfer?.sequence ?? null, 3200, readySequence === transfer?.sequence)
   const travelling = !!transfer && progress < 1
   const shownRoom = travelling ? transfer.from : transfer?.to ?? current
   const position = transfer ? transfer.from + (transfer.to - transfer.from) * progress : current
   useEffect(() => { if (transfer && progress === 1) onArrived() }, [transfer, progress, onArrived])
   return (
-    <section className="process-canvas" aria-label="Process order room map">
+    <section ref={map} className="process-canvas" aria-label="Process order room map">
       <div className="canvas-heading"><span>PROCESS MAP</span><span>{order.lps.length} LPs · one group</span></div>
       <div className="canvas-nodes">
         {['Precell', 'Sterilization', 'Postcell'].map((name, index) => (
