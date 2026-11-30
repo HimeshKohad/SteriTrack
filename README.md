@@ -18,6 +18,7 @@ The application uses fictional data and public demonstration accounts. Steriliza
 - Administrator maintenance, archive/restore, and version-checked stock adjustments with required reasons and audit history.
 - Transactions for LP move, split, quantity merge, MLP grouping/unpacking, and whole-container movement.
 - Light/dark themes, keyboard navigation, and responsive layouts.
+- SVG room-transfer playback, transaction receipts, and a compact approval timeline. Motion starts after successful operations; the account menu provides a saved Motion effects preference, initially following the system reduced-motion setting.
 - Independent workspace state retains filters, pagination, selections, and unfinished inputs when switching modules. The single Refresh button resets only the active workspace (including filters, selections, pagination, and unfinished inputs) and fetches fresh data with loading and completion/error feedback; logout or a full page reload clears workspace state. The theme toggle is beside the account menu.
 
 ## Technology

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 type Theme = 'light' | 'dark'
 
@@ -12,10 +12,16 @@ function initialTheme(): Theme {
 
 export default function ThemeToggle({ compact = false }: { compact?: boolean }) {
   const [theme, setTheme] = useState<Theme>(initialTheme)
+  const previous = useRef(theme)
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
+    const root = document.documentElement
+    if (previous.current !== theme) root.classList.add('theme-changing')
+    previous.current = theme
+    root.dataset.theme = theme
+    const timer = setTimeout(() => root.classList.remove('theme-changing'), 200)
     try { localStorage.setItem('steritrack-theme', theme) } catch { /* Keep the toggle usable. */ }
+    return () => { clearTimeout(timer); root.classList.remove('theme-changing') }
   }, [theme])
 
   return (

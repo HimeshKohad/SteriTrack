@@ -4,10 +4,12 @@ import { api } from './api'
 import type { RefreshReporter } from './workspace'
 import type { User } from './api'
 import ErrorDialog from './ErrorDialog'
+import TransactionMotion from './TransactionMotion'
+import type { TransactionReceipt } from './TransactionMotion'
 
 type Operation = 'MOVE_LP' | 'SPLIT_LP' | 'MERGE_LP' | 'UNPACK_LP' | 'MOVE_MLP'
 type Reference = { value: string; label: string }
-type Result = { id: string; type: string; details: Record<string, string>; balances: { lp_number: string; quantity: string; unit: string; location: string; status: string }[] }
+type Result = TransactionReceipt
 type History = { total: number; items: { id: string; type: string; actor: string; at: string; reason: string; details: Record<string, string> }[] }
 const operations: { value: Operation; label: string; description: string }[] = [
   { value: 'MOVE_LP', label: 'Move LP', description: 'Relocate one available, unpacked LP to an existing location.' },
@@ -105,7 +107,7 @@ export default function Transactions({ user, onChanged, refreshVersion = 0, acti
       </form>
     </div>
     {active && error && <ErrorDialog key={error} message={error} onClose={() => setError('')} />}
-    {result && <section className="panel transaction-result" role="status"><div className="detail-section"><h2>Transaction completed</h2><p>{title(result.type)} · {result.id}</p>{result.balances.map((lp) => <p key={lp.lp_number}><strong>{lp.lp_number}</strong> · {Number(lp.quantity).toLocaleString()} {lp.unit} · {lp.location} · {title(lp.status)}</p>)}</div></section>}
+    {result && <section className="panel transaction-result" role="status"><div className="detail-section"><h2>Transaction completed</h2><p>{title(result.type)} · {result.id}</p><TransactionMotion key={result.id} receipt={result} />{result.balances.map((lp) => <p key={lp.lp_number}><strong>{lp.lp_number}</strong> · {Number(lp.quantity).toLocaleString()} {lp.unit} · {lp.location} · {title(lp.status)}</p>)}</div></section>}
     <section className="panel"><div className="panel-header"><div><h2>Transaction history</h2><p>Actor, reason, source, and destination are retained for each operation.</p></div></div><div className="detail-section"><label className="transaction-search">Find transaction<input value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder="LP, MLP, location, or reason" /></label>{historyError && <p role="alert" className="form-error">{historyError}</p>}<div aria-busy={loading}>{history.items.map((item) => <article className="stock-event" key={item.id}><div><strong>{title(item.type)}</strong><small>{item.actor} · {new Date(item.at).toLocaleString()}</small></div><p>{item.details.source}{item.details.destination ? ` → ${item.details.destination}` : ''}{item.details.destination_location ? ` → ${item.details.destination_location}` : ''}{item.details.from_mlp ? ` · unpacked from ${item.details.from_mlp}` : ''}</p><p>{item.reason}</p><small>{item.id}</small></article>)}{!history.items.length && <p className="inline-empty">{loading ? 'Loading transactions…' : 'No transactions match this search.'}</p>}</div><div className="pagination inventory-pagination"><span>{history.total ? offset + 1 : 0}–{Math.min(offset + 25, history.total)} of {history.total}</span><button className="button button-quiet" disabled={!offset || loading} onClick={() => setOffset(Math.max(0, offset - 25))}>← Previous</button><button className="button button-quiet" disabled={offset + 25 >= history.total || loading} onClick={() => setOffset(offset + 25)}>Next →</button></div></div></section>
   </section>
 }
