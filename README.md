@@ -11,6 +11,7 @@ The application uses fictional data and public demonstration accounts. Steriliza
 - Searchable process orders, license plates (LPs), materials, batches, and locations, with server-side pagination.
 - Assigned → In Progress → Completed → Released lifecycle, with separate room and quality states.
 - Atomic start validation prevents two started orders from sharing LPs. Order associations freeze at start.
+- Administrators and Production Operators can update LP and production-order links while an order is Assigned.
 - User-triggered movement carries all linked LPs through three rooms together.
 - Failed sterilization attempts require QA disposition before retry. Passing transforms the material while preserving LP identity, batch, and quantity.
 - Versioned checklists, correction revisions, QA approval followed by Production approval, and retained review history.

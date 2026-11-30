@@ -273,7 +273,7 @@ def update_process_order_links(
     order_id: str,
     payload: LinkUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(allow_roles(ADMIN)),
+    user: User = Depends(allow_roles(ADMIN, OPERATOR)),
 ):
     order = _order_or_404(db, order_id, lock=True)
     if order.status != "ASSIGNED":

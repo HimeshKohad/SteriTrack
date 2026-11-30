@@ -80,6 +80,30 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         return body
 
+    def test_operator_can_reassign_lps_only_before_start(self):
+        self.login('operator', 'SteriOperator!2026')
+        base = f'/api/process-orders/{self.order_id}'
+        status, order = self.request('GET', base)
+        self.assertEqual(status, 200)
+        original = {'lp_ids': [lp['id'] for lp in order['lps']],
+                    'production_order_ids': [po['id'] for po in order['production_orders']]}
+        reduced = {**original, 'lp_ids': original['lp_ids'][:1]}
+        self.assertEqual(self.request('PUT', base + '/links', reduced, csrf=False)[0], 403)
+        status, updated = self.request('PUT', base + '/links', reduced)
+        self.assertEqual(status, 200, updated)
+        self.assertEqual([lp['id'] for lp in updated['lps']], reduced['lp_ids'])
+        status, restored = self.request('PUT', base + '/links', original)
+        self.assertEqual(status, 200, restored)
+        self.assertEqual({lp['id'] for lp in restored['lps']}, set(original['lp_ids']))
+        self.assertEqual(self.request('POST', base + '/start')[0], 200)
+        status, error = self.request('PUT', base + '/links', reduced)
+        self.assertEqual(status, 409)
+        self.assertIn('frozen', error['detail'])
+        self.login('qa-viewer', 'SteriView!2026')
+        self.assertEqual(self.request('PUT', base + '/links', original)[0], 403)
+        self.login('admin', 'SteriAdmin!2026')
+        self.assertEqual(self.request('PUT', base + '/links', original)[0], 409)
+
     def test_session_csrf_roles_logout_and_expiry(self):
         self.assertEqual(self.request('GET', '/api/process-orders')[0], 401)
         self.assertEqual(self.request('POST', '/api/auth/login', {'username': 'operator', 'password': 'wrong'})[0], 401)
