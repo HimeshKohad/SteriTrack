@@ -1,3 +1,4 @@
+import Select from './Select'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from './api'
@@ -98,10 +99,10 @@ export default function Transactions({ user, onChanged, refreshVersion = 0, acti
   return <section className="transactions-workspace">
     <div className="panel"><div className="panel-header"><div><h2>LP transactions</h2><p>Controlled warehouse operations with an inventory ledger and recorded reason.</p></div></div>
       <form className="transaction-form" onSubmit={submit} noValidate aria-busy={busy}>
-        <label className="wide-label">Transaction<select value={operation} disabled={busy} onChange={(event) => choose(event.target.value as Operation)}>{operations.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+        <label className="wide-label">Transaction<Select label="Transaction" value={operation} disabled={busy} onChange={(event) => choose(event as Operation)}>{operations.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
         <p className="wide-label inline-empty">{operations.find((item) => item.value === operation)?.description}</p>
         <RecordInput label={operation === 'MOVE_MLP' ? 'MLP' : 'Source LP'} kind={operation === 'MOVE_MLP' ? 'MLP' : 'LP'} value={source} onChange={setSource} disabled={busy || !canWrite} />
-        {operation === 'MERGE_LP' && <><label>Destination type<select value={destinationType} disabled={busy || !canWrite} onChange={(event) => { setDestinationType(event.target.value as 'LP' | 'MLP'); setDestination('') }}><option value="LP">LP · combine quantities</option><option value="MLP">MLP · group intact LP</option></select></label><RecordInput key={destinationType} label={`Destination ${destinationType}`} kind={destinationType} value={destination} onChange={setDestination} disabled={busy || !canWrite} /></>}
+        {operation === 'MERGE_LP' && <><label>Destination type<Select label="Destination type" value={destinationType} disabled={busy || !canWrite} onChange={(event) => { setDestinationType(event as 'LP' | 'MLP'); setDestination('') }}><option value="LP">LP · combine quantities</option><option value="MLP">MLP · group intact LP</option></Select></label><RecordInput key={destinationType} label={`Destination ${destinationType}`} kind={destinationType} value={destination} onChange={setDestination} disabled={busy || !canWrite} /></>}
         {(operation === 'MOVE_LP' || operation === 'MOVE_MLP') && <RecordInput label="Destination location" kind="LOCATION" value={location} onChange={setLocation} disabled={busy || !canWrite} />}
         {operation === 'SPLIT_LP' && <><label>New LP number<input aria-required="true" value={newLP} maxLength={60} placeholder="Enter a new, unique LP number" disabled={busy || !canWrite} onChange={(event) => setNewLP(event.target.value)} /></label><label>Split quantity<input aria-required="true" type="number" step="0.001" min="0.001" value={quantity} disabled={busy || !canWrite} onChange={(event) => setQuantity(event.target.value)} /></label></>}
         <label className="wide-label">Reason<textarea aria-required="true" maxLength={200} value={reason} disabled={busy || !canWrite} onChange={(event) => setReason(event.target.value)} placeholder="Explain why this transaction is required" /></label>
