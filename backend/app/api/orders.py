@@ -324,6 +324,22 @@ def start_process_order(
             raise HTTPException(409, f'{lp.lp_number} belongs to an expired batch')
         if lp.quantity <= 0:
             raise HTTPException(409, f'{lp.lp_number} has no quantity to process')
+    materials = {lp.material_id: db.get(Material, lp.material_id) for lp in lps}
+    sterile_lps = [f'{lp.lp_number} ({materials[lp.material_id].code})'
+                   for lp in lps if not materials[lp.material_id].code.startswith('NS')]
+    if sterile_lps:
+        raise HTTPException(409, {'message': 'Orders cannot be started with sterilized material; every LP must contain non-sterile NS material',
+                                  'lps': sterile_lps})
+    mappings = {item.from_material_id: item.to_material_id for item in db.scalars(
+        select(MaterialTransformationMap).where(MaterialTransformationMap.active.is_(True))).all()}
+    for lp in lps:
+        material = materials[lp.material_id]
+        target_id = mappings.get(lp.material_id)
+        if not target_id:
+            raise HTTPException(409, f'{lp.lp_number}: no active sterilization mapping exists for {material.code}; configure it in Master Data before starting')
+        target = db.get(Material, target_id)
+        if not target or not target.active:
+            raise HTTPException(409, f'{lp.lp_number}: destination material {target.code if target else target_id} is unavailable or archived; restore it before starting')
     if any(not po.active for po in production_orders):
         raise HTTPException(409, 'A linked production order is archived')
     if not db.scalar(select(FormVersion.id).where(FormVersion.published.is_(True))):

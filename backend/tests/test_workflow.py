@@ -16,7 +16,7 @@ from app.api.orders import (
     run_cycle_attempt, start_process_order, submit_checklist, update_process_order_links,
 )
 from app.api.reviews import production_decision, qa_decision
-from app.models import Base, FormVersion, ProcessOrder, User
+from app.models import Base, FormVersion, ProcessOrder, User, LicensePlate, Material, MaterialTransformationMap, ProcessOrderLP, InventoryTransaction, AuditEvent
 from app.schemas import CycleRequest, DispositionRequest, FormSubmit, LinkUpdate, ReviewDecision
 from app.security import allow_roles
 
@@ -107,6 +107,38 @@ class WorkflowTests(unittest.TestCase):
         form.published = False
         self.db.commit()
         self.blocked(lambda: start_process_order(self.order.id, self.db, self.operator), 'published checklist')
+
+    def test_start_rejects_mixed_sterile_stock_without_changing_order_or_balances(self):
+        lps = self.db.scalars(select(LicensePlate).join(ProcessOrderLP).where(
+            ProcessOrderLP.process_order_id == self.order.id)).all()
+        sterile = self.db.scalar(select(Material).where(Material.code == 'CBRS350'))
+        lps[0].material_id = sterile.id
+        self.db.commit()
+        original = {lp.id: (lp.material_id, lp.quantity, lp.status, lp.version) for lp in lps}
+        ledger_before = len(self.db.scalars(select(InventoryTransaction)).all())
+        audit_before = len(self.db.scalars(select(AuditEvent)).all())
+        self.blocked(lambda: start_process_order(self.order.id, self.db, self.operator), 'cannot be started with sterilized material')
+        self.assertEqual(self.order.status, 'ASSIGNED')
+        self.assertIsNone(self.order.started_at)
+        for lp in lps:
+            self.assertEqual((lp.material_id, lp.quantity, lp.status, lp.version), original[lp.id])
+        self.assertEqual(len(self.db.scalars(select(InventoryTransaction)).all()), ledger_before)
+        self.assertEqual(len(self.db.scalars(select(AuditEvent)).all()), audit_before)
+
+    def test_start_requires_active_mapping_and_destination(self):
+        mapping = self.db.scalar(select(MaterialTransformationMap))
+        mapping.active = False
+        self.db.commit()
+        self.blocked(lambda: start_process_order(self.order.id, self.db, self.operator), 'no active sterilization mapping')
+        mapping.active = True
+        target = self.db.get(Material, mapping.to_material_id)
+        target.active = False
+        self.db.commit()
+        self.blocked(lambda: start_process_order(self.order.id, self.db, self.operator), 'destination material CBRS350')
+        self.assertEqual(self.order.status, 'ASSIGNED')
+        target.active = True
+        self.db.commit()
+        self.assertEqual(start_process_order(self.order.id, self.db, self.operator)['status'], 'IN_PROGRESS')
 
     def test_release_rolls_back_if_snapshot_creation_fails(self):
         self.advance_to_review()
