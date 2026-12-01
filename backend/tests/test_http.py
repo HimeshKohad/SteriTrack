@@ -16,7 +16,7 @@ from sqlalchemy.pool import StaticPool
 from app import seed
 from app.database import get_db
 from app.main import app
-from app.models import Base, ProcessOrder, UserSession, Material
+from app.models import Base, ProcessOrder, UserSession, Material, MaterialTransformationMap, CycleAttempt, LicensePlate
 
 
 class HttpTests(unittest.TestCase):
@@ -103,6 +103,59 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request('PUT', base + '/links', original)[0], 403)
         self.login('admin', 'SteriAdmin!2026')
         self.assertEqual(self.request('PUT', base + '/links', original)[0], 409)
+
+    def test_reference_eligibility_reports_live_reservations_and_sterile_stock(self):
+        self.login('operator', 'SteriOperator!2026')
+        lps = self.request('GET', '/api/reference-data')[1]['lps']
+        self.assertTrue(all(lp['start_eligible'] and not lp['reserved_by'] for lp in lps))
+        self.assertEqual(self.request('POST', f'/api/process-orders/{self.order_id}/start')[0], 200)
+        lps = self.request('GET', '/api/reference-data')[1]['lps']
+        self.assertTrue(all(lp['reserved_by'] == ['PROC-26001'] and not lp['start_eligible'] for lp in lps))
+        with self.factory() as db:
+            from app.models import LicensePlate
+            plate = db.scalar(select(LicensePlate))
+            plate.material_id = db.scalar(select(Material.id).where(Material.code == 'CBRS350'))
+            db.commit()
+        lps = self.request('GET', '/api/reference-data')[1]['lps']
+        self.assertTrue(any(any('Already sterilized' in reason for reason in lp['start_blockers']) for lp in lps))
+
+    def test_active_order_dependencies_block_mapping_and_destination_archive(self):
+        self.login('admin', 'SteriAdmin!2026')
+        with self.factory() as db:
+            mapping = db.scalar(select(MaterialTransformationMap))
+            mapping_id, destination_id = mapping.id, mapping.to_material_id
+        reason = {'reason': 'Verify active order dependency protection'}
+        for path in [f'/api/admin/material-mappings/{mapping_id}/archive', f'/api/admin/materials/{destination_id}/archive']:
+            status, error = self.request('POST', path, reason)
+            self.assertEqual(status, 409, error)
+            self.assertIn('PROC-26001', error['detail']['orders'])
+        # Mapping search matches either material's code, not an internal UUID.
+        from app.api.admin import list_records
+        with self.factory() as db:
+            from app.models import User
+            admin = db.scalar(select(User).where(User.username == 'admin'))
+            matches = list_records('material-mappings', q='CBRS350', offset=0, limit=25, include_archived=False, db=db, user=admin)
+            self.assertEqual(matches['total'], 1)
+            for order in db.scalars(select(ProcessOrder)):
+                order.active = False
+            db.commit()
+        self.assertEqual(self.request('POST', f'/api/admin/material-mappings/{mapping_id}/archive', reason)[0], 200)
+
+    def test_cycle_error_identifies_archived_destination_without_partial_changes(self):
+        self.login('operator', 'SteriOperator!2026')
+        base = f'/api/process-orders/{self.order_id}'
+        self.assertEqual(self.request('POST', base + '/start')[0], 200)
+        self.assertEqual(self.request('POST', base + '/next-location')[0], 200)
+        # Simulate legacy inconsistent configuration; the Admin UI now prevents this archive.
+        with self.factory() as db:
+            db.scalar(select(Material).where(Material.code == 'CBRS350')).active = False
+            db.commit()
+        status, error = self.request('POST', base + '/cycle-attempt', {'outcome': 'PASS'})
+        self.assertEqual(status, 409)
+        self.assertIn('destination material CBRS350 is archived', error['detail'])
+        with self.factory() as db:
+            self.assertFalse(db.scalars(select(CycleAttempt)).all())
+            self.assertTrue(all(lp.status == 'IN_PROCESS' for lp in db.scalars(select(LicensePlate))))
 
     def test_session_csrf_roles_logout_and_expiry(self):
         self.assertEqual(self.request('GET', '/api/process-orders')[0], 401)

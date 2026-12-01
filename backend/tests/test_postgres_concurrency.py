@@ -28,7 +28,7 @@ class PostgresConcurrencyTests(unittest.TestCase):
         if parsed.get_backend_name() != 'postgresql' or parsed.host not in ('localhost', '127.0.0.1', '::1'):
             self.fail('PostgreSQL race checks require an explicitly configured local database')
         self.schema = 'steritrack_test_' + uuid4().hex
-        self.control = create_engine(url, connect_args={'options': '-c statement_timeout=10000 -c lock_timeout=5000'})
+        self.control = create_engine(url, connect_args={'connect_timeout': 5, 'options': '-c statement_timeout=10000 -c lock_timeout=5000'})
         with self.control.begin() as connection:
             connection.execute(text(f'CREATE SCHEMA "{self.schema}"'))
         self.addCleanup(self.clean_schema)

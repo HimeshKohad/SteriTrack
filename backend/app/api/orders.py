@@ -34,6 +34,7 @@ from app.schemas import CycleRequest, DispositionRequest, FormSubmit, LinkUpdate
 from app.security import allow_roles
 from app.services.audit import record_audit
 from app.services.inventory import record_inventory_change
+from app.services.eligibility import lp_eligibility
 from app.services.checklists import resolve_checklist, checklist_definition, validate_responses
 
 router = APIRouter(prefix="/api", tags=["process orders"])
@@ -186,6 +187,8 @@ def reference_data(
     q: str = Query(default='', max_length=80),
     limit: int = Query(default=50, ge=1, le=100),
 ):
+    reference_lps = db.scalars(select(LicensePlate).where(LicensePlate.status != 'ARCHIVED', LicensePlate.lp_number.icontains(q, autoescape=True)).order_by(LicensePlate.lp_number).limit(limit)).all()
+    eligibility = lp_eligibility(db, reference_lps)
     return {
         "production_orders": [
             {"id": po.id, "order_number": po.order_number, "status": po.status}
@@ -193,8 +196,8 @@ def reference_data(
         ],
         "lps": [
             {"id": lp.id, "lp_number": lp.lp_number, "material": db.get(Material, lp.material_id).code,
-             "status": lp.status, "location": lp.location_code}
-            for lp in db.scalars(select(LicensePlate).where(LicensePlate.status != 'ARCHIVED', LicensePlate.lp_number.icontains(q, autoescape=True)).order_by(LicensePlate.lp_number).limit(limit)).all()
+             "status": lp.status, "location": lp.location_code, **eligibility[lp.id]}
+            for lp in reference_lps
         ],
         "locations": [
             {"code": loc.code, "name": loc.name, "sequence": loc.sequence}
@@ -240,7 +243,12 @@ def get_process_order(
     db: Session = Depends(get_db),
     user: User = Depends(allow_roles(ADMIN, OPERATOR, QA, PRODUCTION_SUPERVISOR, "QA_OFFICER")),
 ):
-    return _order_view(db, _order_or_404(db, order_id))
+    order = _order_or_404(db, order_id)
+    result = _order_view(db, order)
+    eligibility = lp_eligibility(db, _linked_lps(db, order.id))
+    for lp in result['lps']:
+        lp.update(eligibility[lp['id']])
+    return result
 
 
 @router.post("/process-orders", status_code=201)
@@ -342,8 +350,7 @@ def start_process_order(
             raise HTTPException(409, f'{lp.lp_number}: destination material {target.code if target else target_id} is unavailable or archived; restore it before starting')
     if any(not po.active for po in production_orders):
         raise HTTPException(409, 'A linked production order is archived')
-    if not db.scalar(select(FormVersion.id).where(FormVersion.published.is_(True))):
-        raise HTTPException(409, "A published checklist must be configured before starting")
+    resolve_checklist(db, order.id)
     # LP row locks serialize overlapping starts, including starts from different process orders.
     conflicts = db.execute(
         select(ProcessOrder.order_number)
@@ -470,14 +477,16 @@ def run_cycle_attempt(
             item.from_material_id: item.to_material_id
             for item in db.scalars(select(MaterialTransformationMap).where(MaterialTransformationMap.active.is_(True))).all()
         }
-        unmapped = []
         for lp in lps:
             target_id = mapping.get(lp.material_id)
-            if not target_id or not db.get(Material, target_id).active:
-                material = db.get(Material, lp.material_id)
-                unmapped.append(material.code if material else lp.lp_number)
-        if unmapped:
-            raise HTTPException(409, {"message": "No configured material transformation exists for an LP", "materials": unmapped})
+            material = db.get(Material, lp.material_id)
+            if not material.code.startswith('NS'):
+                raise HTTPException(409, f'{lp.lp_number}: material {material.code} is already sterilized; a cycle requires non-sterile NS material')
+            if not target_id:
+                raise HTTPException(409, f'{lp.lp_number}: no active sterilization mapping exists for {material.code}')
+            target = db.get(Material, target_id)
+            if not target or not target.active:
+                raise HTTPException(409, f'{lp.lp_number}: destination material {target.code if target else target_id} is archived or unavailable')
         for lp in lps:
             before = (lp.status, lp.location_code, lp.material_id, lp.quantity)
             target_id = mapping[lp.material_id]

@@ -263,6 +263,13 @@ input[type=checkbox] { width: 1.0625rem; height: 1.0625rem; accent-color: var(--
 .assignment-options .check-row:first-child { border-top: 0; }
 .assignment-options .check-row span { overflow-wrap: anywhere; min-width: 0; }
 .assignment-options .check-row small { font-size: .8125rem; overflow-wrap: anywhere; text-align: right; }
+.lp-choice { align-items: flex-start; }
+.lp-choice input { flex-shrink: 0; margin-top: .2rem; }
+.lp-choice > span { flex: 1; }
+.lp-choice strong { font-weight: 500; }
+.lp-choice small,.assignment-options .lp-choice small { display: block; margin: .35rem 0 0; text-align: left; line-height: 1.5; }
+.lp-choice .lp-ready { color: var(--green); }
+.lp-choice .lp-blocker { color: var(--amber); }
 .action-error { scroll-margin-top: 1.5rem; overflow-anchor: none; }
 
 .inventory-summary { display: flex; flex-wrap: wrap; gap: 1.5rem; color: var(--muted); font: 0.75rem Consolas, monospace; margin-bottom: 1.25rem; }

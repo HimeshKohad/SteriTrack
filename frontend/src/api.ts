@@ -5,7 +5,9 @@ export type User = {
   role: string
 }
 
-export type LP = {
+export type LPEligibility = { reserved_by?: string[]; start_eligible?: boolean; start_blockers?: string[] }
+
+export type LP = LPEligibility & {
   id: string
   lp_number: string
   material_code: string
@@ -39,7 +41,7 @@ export type ProcessOrder = {
 
 export type ReferenceData = {
   production_orders: { id: string; order_number: string; status: string }[]
-  lps: { id: string; lp_number: string; material: string; status: string; location: string }[]
+  lps: (LPEligibility & { id: string; lp_number: string; material: string; status: string; location: string })[]
 }
 
 function csrfToken() {
@@ -58,16 +60,19 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     response = await fetch(path, { ...init, method, headers, credentials: 'include' })
   } catch {
-    throw new Error('Cannot reach the API. Check that the Python backend is running on port 8000.')
+    throw new Error('Cannot reach SteriTrack. Check your connection and try again.')
   }
   if (!response.ok) {
+    if (response.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/me') {
+      window.dispatchEvent(new Event('steritrack-session-expired'))
+    }
     const body = await response.json().catch(() => ({}))
     const detail = body.detail
     const extra = detail?.conflicting_orders || detail?.lps || detail?.orders || detail?.materials
     const message = typeof detail === 'string' ? detail
       : Array.isArray(detail) ? detail.map((item) => `${item.loc?.slice(1).join('.') || 'Field'}: ${item.msg}`).join('; ')
       : detail?.message ? `${detail.message}${extra?.length ? ': ' + extra.join(', ') : ''}`
-      : response.status >= 500 ? 'The API is unavailable. Check the backend terminal for details.'
+      : response.status >= 500 ? 'The service is temporarily unavailable. Please try again.'
       : `Request failed (${response.status})`
     throw new Error(message || `Request failed (${response.status})`)
   }

@@ -12,12 +12,14 @@ The application uses fictional data and public demonstration accounts. Steriliza
 - Assigned → In Progress → Completed → Released lifecycle, with separate room and quality states.
 - Atomic start validation prevents two started orders from sharing LPs. Order associations freeze at start.
 - Starting also requires non-sterile NS material on every LP, an active sterilization mapping, and an active destination material.
+- LP selection shows status, location, active-order reservations, and start-blocking reasons. These are read-time hints; start revalidates atomically. Assigned links remain unreserved.
 - Administrators and Production Operators can update LP and production-order links while an order is Assigned.
 - User-triggered movement carries all linked LPs through three rooms together.
 - Failed sterilization attempts require QA disposition before retry. Passing transforms the material while preserving LP identity, batch, and quantity.
 - Versioned checklists, correction revisions, QA approval followed by Production approval, and retained review history.
 - Final eDHR snapshots saved in the release transaction, with JSON/PDF exports and SHA-256 integrity checks.
 - Administrator maintenance, archive/restore, and version-checked stock adjustments with required reasons and audit history.
+- Active process orders protect their required sterilization mappings and destination materials from archival. Material transformation search accepts either material code.
 - Transactions for LP move, split, quantity merge, MLP grouping/unpacking, and whole-container movement.
 - Light/dark themes, keyboard navigation, and responsive layouts.
 - SVG room-transfer playback, transaction receipts, and a compact approval timeline. Motion starts after successful operations; the account menu provides a saved Motion effects preference, initially following the system reduced-motion setting.
@@ -26,6 +28,12 @@ The application uses fictional data and public demonstration accounts. Steriliza
 ## Technology
 
 React, TypeScript, Vite, Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, and ReportLab in one monorepo. Authentication uses server-side cookie sessions, CSRF protection, and backend role enforcement.
+
+## Workflow scope
+
+The implemented manufacturing flow begins with completed production orders and non-sterile LP stock. Component issue/consumption, production output confirmation, scrap/cost-center accounting, replenishment, and operational analytics are not implemented. Execution uses one seeded, versioned checklist and a fixed three-room path; configurable control-plan/resource designers and scheduled movement are outside the current scope. Accounts are seeded rather than managed through a user-administration screen.
+
+Expired API sessions return the user to sign-in with a clear message and clear workspace state. Archive safeguards prevent configuration needed by active process orders from being removed. Existing orders that were started with invalid stock before validation was added are retained for review; automatic rewind or recovery is not implemented.
 
 ## Local setup
 
@@ -121,7 +129,7 @@ npm run build
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The ordinary backend suite runs sixteen isolated checks. Six PostgreSQL concurrency checks are opt-in:
+The ordinary backend suite runs isolated workflow, HTTP, inventory, reporting, migration, and configuration checks. Six PostgreSQL concurrency checks are opt-in:
 
 ```powershell
 # Backend directory; use the isolated local development database.

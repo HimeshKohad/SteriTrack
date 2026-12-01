@@ -14,6 +14,7 @@ import AdminData from './AdminData'
 import Transactions from './Transactions'
 import ReportStatus from './ReportStatus'
 import ReferenceSearch from './ReferenceSearch'
+import LPSelection from './LPSelection'
 import OrderHistory, { AuditTrail } from './OrderHistory'
 import BrandMark from './BrandMark'
 import ThemeToggle from './ThemeToggle'
@@ -76,6 +77,17 @@ function App() {
   }, [])
 
   const sessionGeneration = useRef(0)
+  useEffect(() => {
+    const expire = () => {
+      sessionGeneration.current += 1
+      setUser(null); setProfileOpen(false); setWorkspace('loads'); setVisited(new Set(['loads']))
+      setRefreshVersions(emptyRefreshVersions()); setOrderRequest(null); setRefreshStates({})
+      setMetrics({ active: 0, awaiting_review: 0, released: 0 }); scrollPositions.current = {}
+      setError('Your session has expired. Please sign in again.'); setBusy(false); setSigningOut(false)
+    }
+    window.addEventListener('steritrack-session-expired', expire)
+    return () => window.removeEventListener('steritrack-session-expired', expire)
+  }, [])
   async function refreshMetrics() {
     const generation = sessionGeneration.current
     const page = await api<{ metrics: Metrics }>('/api/process-orders?limit=1')
@@ -340,11 +352,11 @@ function CreateOrder({ references, busy, onCreate }: { references: ReferenceData
   const visibleLPs = options.lps.filter((item) => lpIds.includes(item.id) || matches.lps.some((match) => match.id === item.id))
 
   const submit = () => onCreate({ order_number: number, production_order_ids: poIds, lp_ids: lpIds })
-  return <div className="create-box"><div className="create-box-title"><span>＋</span><div><strong>Create assigned order</strong><small>Links can be updated until the order starts.</small></div></div><label className="compact-label">PROCESS ORDER ID<input value={number} onChange={(e) => setNumber(e.target.value)} /></label><ReferenceSearch onResults={receiveResults} /><div className="selection-group"><span className="compact-label">PRODUCTION ORDERS</span>{visiblePOs.map((po) => <label className="check-row" key={po.id}><input type="checkbox" checked={poIds.includes(po.id)} onChange={() => toggle(po.id, poIds, setPoIds)} /><span>{po.order_number}</span><small>{titleFor(po.status)}</small></label>)}</div><div className="selection-group"><span className="compact-label">LICENSE PLATES</span>{visibleLPs.map((lp) => <label className="check-row" key={lp.id}><input type="checkbox" checked={lpIds.includes(lp.id)} onChange={() => toggle(lp.id, lpIds, setLpIds)} /><span>{lp.lp_number}</span><small>{lp.material} · {lp.location}</small></label>)}</div><button className="button button-outline full-width" disabled={busy || !number || !poIds.length || !lpIds.length} onClick={submit}>Create assigned order <span>→</span></button></div>
+  return <div className="create-box"><div className="create-box-title"><span>＋</span><div><strong>Create assigned order</strong><small>Links can be updated until the order starts.</small></div></div><label className="compact-label">PROCESS ORDER ID<input value={number} onChange={(e) => setNumber(e.target.value)} /></label><ReferenceSearch onResults={receiveResults} /><div className="selection-group"><span className="compact-label">PRODUCTION ORDERS</span>{visiblePOs.map((po) => <label className="check-row" key={po.id}><input type="checkbox" checked={poIds.includes(po.id)} onChange={() => toggle(po.id, poIds, setPoIds)} /><span>{po.order_number}</span><small>{titleFor(po.status)}</small></label>)}</div><div className="selection-group"><span className="compact-label">LICENSE PLATES</span>{visibleLPs.map((lp) => <LPSelection key={lp.id} lp={lp} checked={lpIds.includes(lp.id)} onToggle={() => toggle(lp.id, lpIds, setLpIds)} />)}</div><button className="button button-outline full-width" disabled={busy || !number || !poIds.length || !lpIds.length} onClick={submit}>Create assigned order <span>→</span></button></div>
 }
 
 function EditAssignments({ order, references, busy, act }: { order: ProcessOrder; references: ReferenceData; busy: boolean; act: (action: () => Promise<unknown>, message: string) => void }) {
-  const initial = { production_orders: [...references.production_orders, ...order.production_orders.filter((item) => !references.production_orders.some((ref) => ref.id === item.id))], lps: [...references.lps, ...order.lps.filter((item) => !references.lps.some((ref) => ref.id === item.id)).map((lp) => ({ id: lp.id, lp_number: lp.lp_number, material: lp.material_code, status: lp.status, location: lp.location_code }))] }
+  const initial = { production_orders: [...references.production_orders, ...order.production_orders.filter((item) => !references.production_orders.some((ref) => ref.id === item.id))], lps: [...references.lps, ...order.lps.filter((item) => !references.lps.some((ref) => ref.id === item.id)).map((lp) => ({ ...lp, material: lp.material_code, location: lp.location_code }))] }
   const [matches, setMatches] = useState<ReferenceData>(initial)
   const [poIds, setPoIds] = useState(order.production_orders.map((po) => po.id))
   const [lpIds, setLpIds] = useState(order.lps.map((lp) => lp.id))
@@ -373,7 +385,7 @@ function EditAssignments({ order, references, busy, act }: { order: ProcessOrder
       <div className="assignment-column">
         <h4>LICENSE PLATES</h4>
         <div className="assignment-options" role="group" aria-label="License plate assignments" tabIndex={0}>
-          {visibleLPs.map((lp) => <label className="check-row" key={lp.id}><input type="checkbox" checked={lpIds.includes(lp.id)} onChange={() => toggle(lp.id, lpIds, setLpIds)} /><span>{lp.lp_number}</span><small>{lp.material} · {lp.location}</small></label>)}
+          {visibleLPs.map((lp) => <LPSelection key={lp.id} lp={lp} checked={lpIds.includes(lp.id)} onToggle={() => toggle(lp.id, lpIds, setLpIds)} />)}
         </div>
       </div>
     </div>

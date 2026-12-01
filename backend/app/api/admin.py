@@ -128,6 +128,14 @@ def started_lp_order(db, lp_id):
         .where(ProcessOrderLP.lp_id == lp_id, ProcessOrder.status != 'ASSIGNED').limit(1))
 
 
+def orders_needing_materials(db, source_ids):
+    return sorted(set(db.scalars(select(ProcessOrder.order_number).join(
+        ProcessOrderLP, ProcessOrderLP.process_order_id == ProcessOrder.id).join(
+        LicensePlate, LicensePlate.id == ProcessOrderLP.lp_id).where(
+        LicensePlate.material_id.in_(source_ids), ProcessOrder.active.is_(True),
+        ProcessOrder.status.in_(['ASSIGNED', 'IN_PROGRESS', 'COMPLETED']))).all()))
+
+
 def commit(db):
     try:
         db.commit()
@@ -148,6 +156,11 @@ def list_records(resource: str, q: str = Query(default='', max_length=80), offse
               ('code', 'name', 'description', 'order_number', 'lp_number', 'mlp_number', 'lot_code')]
     if q and fields:
         statement = statement.where(or_(*[column.icontains(q, autoescape=True) for column in fields]))
+    elif q and model is MaterialTransformationMap:
+        matching_materials = select(Material.id).where(or_(Material.code.icontains(q, autoescape=True),
+                                                          Material.description.icontains(q, autoescape=True)))
+        statement = statement.where(or_(MaterialTransformationMap.from_material_id.in_(matching_materials),
+                                       MaterialTransformationMap.to_material_id.in_(matching_materials)))
     total = db.scalar(select(func.count()).select_from(statement.subquery()))
     order_column = getattr(model, IDENTIFIERS.get(resource, 'id'))
     records = db.scalars(statement.order_by(order_column, model.id).offset(offset).limit(limit)).all()
@@ -258,6 +271,16 @@ def archive_record(resource: str, record_id: str, change: Change, db: Session = 
     before = serialize(record, db)
     if not before['active']:
         raise HTTPException(409, 'Record is already archived')
+    if model is MaterialTransformationMap:
+        dependencies = orders_needing_materials(db, [record.from_material_id])
+        if dependencies:
+            raise HTTPException(409, {'message': 'This material transformation is required by active process orders', 'orders': dependencies})
+    if model is Material:
+        source_ids = list(db.scalars(select(MaterialTransformationMap.from_material_id).where(
+            MaterialTransformationMap.to_material_id == record.id, MaterialTransformationMap.active.is_(True))))
+        dependencies = orders_needing_materials(db, source_ids) if source_ids else []
+        if dependencies:
+            raise HTTPException(409, {'message': f'Destination material {record.code} is required by active process orders', 'orders': dependencies})
     if model is Location and record.code in ('ROOM_1', 'ROOM_2', 'ROOM_3'):
         raise HTTPException(409, 'The three configured process rooms cannot be archived')
     if model is ProcessOrder and record.status != 'ASSIGNED':
@@ -308,6 +331,9 @@ def restore_record(resource: str, record_id: str, change: Change, db: Session = 
         record_inventory_change(db, actor_id=user.id, process_order_id=None, transaction_type='ADMIN_LP_RESTORE', reason=change.reason,
             changes=[(record, 'ARCHIVED', record.location_code, record.material_id, record.material_id, record.quantity, record.quantity)])
     else:
+        if model is MaterialTransformationMap:
+            active_reference(db, Material, Material.id, record.from_material_id, 'Source material')
+            active_reference(db, Material, Material.id, record.to_material_id, 'Destination material')
         if model is MasterLicensePlate:
             active_reference(db, Location, Location.code, record.location_code, 'Location')
         record.active = True
