@@ -1,9 +1,10 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from './api'
 import type { RefreshReporter } from './workspace'
 import type { User } from './api'
 import ErrorDialog from './ErrorDialog'
+import SearchCombobox from './SearchCombobox'
 import TransactionMotion from './TransactionMotion'
 import type { TransactionReceipt } from './TransactionMotion'
 
@@ -21,19 +22,21 @@ const operations: { value: Operation; label: string; description: string }[] = [
 const title = (value: string) => value.replaceAll('_', ' ')
 
 function RecordInput({ label, kind, value, onChange, disabled }: { label: string; kind: 'LP' | 'MLP' | 'LOCATION'; value: string; onChange: (value: string) => void; disabled: boolean }) {
-  const listId = useId()
   const [options, setOptions] = useState<Reference[]>([])
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
   useEffect(() => {
     let cancelled = false
+    setLoading(true)
     const timer = setTimeout(() => {
       api<Reference[]>(`/api/transactions/references?kind=${kind}&q=${encodeURIComponent(value)}`)
         .then((rows) => { if (!cancelled) { setOptions(rows); setError('') } })
         .catch((cause) => { if (!cancelled) setError(cause.message) })
+        .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; clearTimeout(timer) }
   }, [kind, value])
-  return <label>{label}<input aria-required="true" list={listId} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} maxLength={kind === 'LOCATION' ? 50 : 60} autoComplete="off" placeholder={`Enter an existing ${kind === 'LOCATION' ? 'location code' : kind}`} aria-describedby={error ? `${listId}-error` : undefined} /><datalist id={listId}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</datalist>{error && <small id={`${listId}-error`} role="alert">{error}</small>}</label>
+  return <label>{label}<SearchCombobox label={label} ariaRequired value={value} onChange={onChange} options={options} loading={loading} error={error} disabled={disabled} maxLength={kind === 'LOCATION' ? 50 : 60} placeholder={`Enter an existing ${kind === 'LOCATION' ? 'location code' : kind}`} /></label>
 }
 
 export default function Transactions({ user, onChanged, refreshVersion = 0, active = true, onRefreshSettled }: { user: User; onChanged: () => Promise<void>; refreshVersion?: number; active?: boolean; onRefreshSettled: RefreshReporter }) {

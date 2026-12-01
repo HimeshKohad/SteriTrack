@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from './api'
 import { CheckIcon } from './Motion'
 import ActionError from './ActionError'
+import SearchCombobox from './SearchCombobox'
 import type { RefreshReporter } from './workspace'
 
 type Row = { id: string; active: boolean; version?: number; [key: string]: string | number | boolean | null | undefined }
@@ -22,17 +23,21 @@ const label = (value: string) => value.replaceAll('_', ' ').toLowerCase()
 type Edit = { action: 'create' | 'edit' | 'archive' | 'restore' | 'adjust'; row?: Row }
 
 function Lookup({ field, value, onChange }: { field: Field; value: string; onChange: (value: string) => void }) {
-  const id = useId()
   const [rows, setRows] = useState<Row[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   useEffect(() => {
     let cancelled = false
+    setLoading(true)
     const timer = setTimeout(() => {
       api<{ items: Row[] }>(`/api/admin/${field.lookup}?q=${encodeURIComponent(value)}&limit=50`)
-        .then((data) => { if (!cancelled) setRows(data.items) }).catch(() => { if (!cancelled) setRows([]) })
+        .then((data) => { if (!cancelled) { setRows(data.items); setError('') } })
+        .catch((cause) => { if (!cancelled) { setRows([]); setError(cause.message) } })
+        .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; clearTimeout(timer) }
   }, [value, field.lookup])
-  return <><input list={id} value={value} onChange={(event) => onChange(event.target.value)} required autoComplete="off" placeholder="Type to search existing records" /><datalist id={id}>{rows.map((row) => <option key={row.id} value={String(row.code || row.lot_code)}>{String(row.description || row.name || '')}</option>)}</datalist></>
+  return <SearchCombobox label={field.label} value={value} onChange={onChange} required options={rows.map((row) => ({ value: String(row.code || row.lot_code), label: String(row.description || row.name || '') }))} loading={loading} error={error} placeholder="Type to search existing records" />
 }
 
 export default function AdminData({ onChanged, onOrder, canEdit, refreshVersion = 0, onRefreshSettled }: { canEdit: boolean; onChanged: () => Promise<void>; onOrder: (id: string) => void; refreshVersion?: number; onRefreshSettled: RefreshReporter }) {
